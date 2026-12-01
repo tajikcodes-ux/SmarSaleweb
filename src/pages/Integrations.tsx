@@ -13,6 +13,10 @@ interface Report {
   debts: { changed: number; cleared: number; delta: number; skippedSmartSaleDocuments: number; notFound: number; notFoundSum: number; total: number };
   ageing?: { clients: number; rewritten: number; olderThanHistory: number };
   stock: Record<string, { changed: number; before: number; after: number; unknownCodes: number } | string>;
+  products?: {
+    inFile: number; created: number; renamed: number; statusChanged: number; basePrices: number; listPrices: number;
+    barcodes: number; barcodeTaken: number; boxQuantities: number; priceLists: Record<string, string | null>; createdPriceCategories: string[];
+  } | null;
   notes: string[];
 }
 
@@ -52,6 +56,15 @@ function ReportView({ r, applied }: { r: Report; applied: boolean }) {
       (r.debts.cleared ? `, ${n(r.debts.cleared)} погасили полностью` : '') + `. Всего долг по Smartup ${n(r.debts.total)} TJS`],
     ...(r.ageing ? [['Возраст долга', `${verb}пересчитан по заказам у ${n(r.ageing.rewritten)} клиентов из ${n(r.ageing.clients)}` +
       (r.ageing.olderThanHistory ? `; у ${n(r.ageing.olderThanHistory)} часть долга старше истории Smartup` : '')] as [string, string]] : []),
+    ...(r.products ? [['Товары и цены', [
+      `${verb}создано ${n(r.products.created)}`,
+      r.products.renamed ? `переименовано ${n(r.products.renamed)}` : '',
+      r.products.statusChanged ? `сменили статус ${n(r.products.statusChanged)}` : '',
+      `основная цена у ${n(r.products.basePrices)}`,
+      `цены в прайсах ${n(r.products.listPrices)}`,
+      `штрихкодов ${n(r.products.barcodes)}`,
+      `штук в коробке ${n(r.products.boxQuantities)}`,
+    ].filter(Boolean).join(', ') + (r.products.createdPriceCategories.length ? `; новые ценовые категории: ${r.products.createdPriceCategories.join(', ')}` : '')] as [string, string]] : []),
     ['Остатки', Object.entries(r.stock).map(([b, s]) => (typeof s === 'string' ? `${b}: ${s}` : `${b}: ${n(s.changed)} поз. (${n(s.before)} → ${n(s.after)} шт.)`)).join('; ')],
     ['Типы цен', `${n(r.priceTypes.changed)} клиентов`],
     ['Контакты и координаты', `телефонов ${n(r.cards.phones)}, адресов ${n(r.cards.addresses)}, ориентиров ${n(r.cards.landmarks ?? 0)}, координат ${n(r.cards.coordinates + r.coordinatesFromVisits)} (из них по визитам ${n(r.coordinatesFromVisits)})${r.cards.rejectedCoordinates ? `; не взято ${n(r.cards.rejectedCoordinates)}: вне Таджикистана, далеко от филиала или одна точка на многих карточках` : ''}`],
@@ -61,6 +74,10 @@ function ReportView({ r, applied }: { r: Report; applied: boolean }) {
     ...(r.debts.skippedSmartSaleDocuments ? [`Долг не тронут у ${r.debts.skippedSmartSaleDocuments} клиентов: у них есть документы, оформленные в SmartSale`] : []),
     ...(r.debts.notFound ? [`${r.debts.notFound} должников на ${n(r.debts.notFoundSum)} TJS нет среди клиентов`] : []),
     ...(r.priceTypes.unknownType.length ? [`Нет таких типов цен в SmartSale: ${r.priceTypes.unknownType.join(', ')}`] : []),
+    ...(r.products && Object.values(r.products.priceLists).some((v) => v === null)
+      ? [`Прайсы не распознаны и не загружены: ${Object.entries(r.products.priceLists).filter(([, v]) => v === null).map(([k]) => k).join(', ')}`]
+      : []),
+    ...(r.products?.barcodeTaken ? [`${r.products.barcodeTaken} штрихкодов уже у других товаров: не перенесены`] : []),
     ...r.notes.filter((x) => !x.startsWith('Остатки ')),
   ];
   return (

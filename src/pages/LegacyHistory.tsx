@@ -8,6 +8,8 @@ interface MonthRow {
   orders: number;
   returns: number;
   payments: number;
+  /** discounts off sales and write-offs made by hand; positive lowers the debt */
+  adjustments?: number;
   transfersOut: number;
   orderCount: number;
   activeClients: number;
@@ -50,6 +52,7 @@ export default function LegacyHistory() {
 
   const systemName = (data?.sources ?? []).map((s) => s.label).join(' и ');
   const hasTransfers = (data?.transfers ?? []).length > 0;
+  const hasAdjustments = (data?.months ?? []).some((r) => r.adjustments);
   // Share of returns in sales: the signal to look at first
   const returnShare = (r: { orders: number; returns: number }) => (r.orders > 0 ? (r.returns / r.orders) * 100 : null);
   const shareClass = (v: number | null) => (v === null ? '' : v >= 8 ? 'text-rose-600 font-bold' : v >= 5 ? 'text-amber-600' : '');
@@ -105,6 +108,7 @@ export default function LegacyHistory() {
                   <th className="p-3">Месяц</th><th className="p-3">Филиал</th>
                   <th className="p-3 text-right">Продажи</th><th className="p-3 text-right">Возвраты</th>
                   <th className="p-3 text-right">% возвр.</th><th className="p-3 text-right">Оплаты</th>
+                  {hasAdjustments && <th className="p-3 text-right" title="Ретро-скидки и списания, оформленные вручную">Скидки</th>}
                   {hasTransfers && <th className="p-3 text-right">Переброски</th>}
                   <th className="p-3 text-right">Заказов</th><th className="p-3 text-right">АКБ</th>
                 </tr>
@@ -120,6 +124,7 @@ export default function LegacyHistory() {
                       {returnShare(r) === null ? '—' : `${returnShare(r)!.toFixed(1)}%`}
                     </td>
                     <td className="p-3 text-right font-mono text-emerald-700">{money(r.payments)}</td>
+                    {hasAdjustments && <td className="p-3 text-right font-mono text-amber-700">{r.adjustments ? money(r.adjustments) : '—'}</td>}
                     {hasTransfers && <td className="p-3 text-right font-mono text-[#86868b]">{money(r.transfersOut)}</td>}
                     <td className="p-3 text-right font-mono">{r.orderCount || '—'}</td>
                     <td className="p-3 text-right font-mono">{r.activeClients && r.orders ? r.activeClients : '—'}</td>

@@ -4,7 +4,7 @@ import { History, X } from 'lucide-react';
 
 interface Props { clientId: string; clientName: string; systemName: string; onClose: () => void }
 
-const KIND_LABELS: Record<string, string> = { order: 'Заказ', return: 'Возврат', payment: 'Оплата', transfer: 'Переброска' };
+const KIND_LABELS: Record<string, string> = { order: 'Заказ', return: 'Возврат', payment: 'Оплата', transfer: 'Переброска', adjustment: 'Скидка, списание' };
 const money = (v: number) => v.toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 /** A client's history in the company's previous system, read only */
@@ -46,7 +46,9 @@ export default function LegacyClientHistory({ clientId, clientName, systemName, 
                 <thead className="bg-[#f8f9fa] text-[10px] font-bold text-[#86868b] uppercase tracking-wider">
                   <tr>
                     <th className="p-2.5">Месяц</th><th className="p-2.5 text-right">Заказы</th><th className="p-2.5 text-right">Возвраты</th>
-                    <th className="p-2.5 text-right">Оплаты</th><th className="p-2.5 text-right">Заказов</th>
+                    <th className="p-2.5 text-right">Оплаты</th>
+                    {data.months.some((m: any) => m.adjustments) && <th className="p-2.5 text-right">Скидки</th>}
+                    <th className="p-2.5 text-right">Заказов</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#e3e3e8]/60">
@@ -56,6 +58,9 @@ export default function LegacyClientHistory({ clientId, clientName, systemName, 
                       <td className="p-2.5 text-right font-mono">{m.orders ? money(m.orders) : '—'}</td>
                       <td className={`p-2.5 text-right font-mono ${m.returns ? 'text-rose-600' : ''}`}>{m.returns ? money(m.returns) : '—'}</td>
                       <td className={`p-2.5 text-right font-mono ${m.payments ? 'text-emerald-700' : ''}`}>{m.payments ? money(m.payments) : '—'}</td>
+                      {data.months.some((x: any) => x.adjustments) && (
+                        <td className={`p-2.5 text-right font-mono ${m.adjustments ? 'text-amber-700' : ''}`}>{m.adjustments ? money(m.adjustments) : '—'}</td>
+                      )}
                       <td className="p-2.5 text-right font-mono">{m.orderCount || '—'}</td>
                     </tr>
                   ))}
@@ -71,9 +76,9 @@ export default function LegacyClientHistory({ clientId, clientName, systemName, 
                     {data.documents.map((d: any) => (
                       <tr key={d.id}>
                         <td className="p-2 text-[#86868b] font-mono whitespace-nowrap">{new Date(d.occurredAt).toLocaleDateString('ru-RU')}</td>
-                        <td className="p-2">{KIND_LABELS[d.kind] ?? d.kind}</td>
+                        <td className="p-2" title={d.kind === 'adjustment' ? d.paymentType ?? '' : undefined}>{KIND_LABELS[d.kind] ?? d.kind}</td>
                         <td className="p-2 text-[#86868b]">{d.agentName || ''}</td>
-                        <td className={`p-2 text-right font-mono ${d.kind === 'payment' ? 'text-emerald-700' : d.kind === 'return' ? 'text-rose-600' : ''}`}>
+                        <td className={`p-2 text-right font-mono ${d.kind === 'payment' ? 'text-emerald-700' : d.kind === 'return' ? 'text-rose-600' : d.kind === 'adjustment' ? 'text-amber-700' : ''}`}>
                           {money(d.amount)}
                         </td>
                       </tr>
