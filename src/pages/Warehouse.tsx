@@ -2,7 +2,15 @@ import { useEffect, useState, useMemo } from 'react';
 import api from '../services/api';
 import { useScope } from '../context/ScopeContext';
 import StockJournal from '../components/StockJournal';
-import { Warehouse as WarehouseIcon, Package, Check, Play, Printer, Plus, Edit, Trash, MapPin, Building2, Boxes, ClipboardCheck, CheckCircle2, Save, ArrowLeft, AlertTriangle, Info, TrendingDown, Truck, ShoppingCart, ShieldAlert } from 'lucide-react';
+import { useSmartupStatus } from '../utils/smartupImport';
+import { Warehouse as WarehouseIcon, Package, Check, Play, Printer, Plus, Edit, Trash, MapPin, Building2, Boxes, ClipboardCheck, CheckCircle2, Save, ArrowLeft, Download, RefreshCw, AlertTriangle, Info, TrendingDown, Truck, ShoppingCart, ShieldAlert } from 'lucide-react';
+
+const AUDIT_STATUS: Record<string, { text: string; cls: string }> = {
+  draft: { text: 'Идёт пересчёт', cls: 'bg-amber-50 text-amber-700 border-amber-200' },
+  counted: { text: 'Пересчёт завершён', cls: 'bg-blue-50 text-blue-700 border-blue-200' },
+  completed: { text: 'Проведена', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
+  reported: { text: 'Внесена в Smartup', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
+};
 
 export default function Warehouse() {
   const { selectedBranchId, selectedBrandId, matchOrder, matchProduct } = useScope();
@@ -43,6 +51,10 @@ export default function Warehouse() {
   const [auditActuals, setAuditActuals] = useState<Record<string, number>>({});
   const [savingAudit, setSavingAudit] = useState(false);
   const [committingAudit, setCommittingAudit] = useState(false);
+  // What the document held when opened: only lines changed here are sent, so counts made on a phone meanwhile survive
+  const [auditLoaded, setAuditLoaded] = useState<Record<string, number>>({});
+  const [auditBusy, setAuditBusy] = useState(false);
+  const smartup = useSmartupStatus();
 
   // Auto-order and suggestions states
   const [reorderData, setReorderData] = useState<{
@@ -125,6 +137,7 @@ export default function Warehouse() {
         initialCounts[item.productId] = Number(item.actualQuantity);
       });
       setAuditActuals(initialCounts);
+      setAuditLoaded(initialCounts);
     } catch (err) {
       console.error('Failed to load audit detail', err);
       alert('Не удалось загрузить документ инвентаризации');
@@ -152,16 +165,69 @@ export default function Warehouse() {
     }
   };
 
+  const changedAuditItems = () =>
+    Object.entries(auditActuals)
+      .filter(([productId, value]) => Number(value || 0) !== Number(auditLoaded[productId] ?? NaN))
+      .map(([productId, value]) => ({ productId, actualQuantity: Number(value || 0) }));
+
+  const runAuditAction = async (action: () => Promise<unknown>, failure: string) => {
+    if (!activeAudit) return;
+    try {
+      setAuditBusy(true);
+      const changed = changedAuditItems();
+      if (changed.length && ['draft', 'counted'].includes(activeAudit.status)) {
+        await api.put(`/stocks/audits/${activeAudit.id}/items`, { items: changed });
+      }
+      await action();
+      await openAudit(activeAudit.id);
+      loadAudits();
+    } catch (err: any) {
+      alert(err.response?.data?.message || failure);
+    } finally {
+      setAuditBusy(false);
+    }
+  };
+
+  const finishAudit = (scope: 'full' | 'partial') => {
+    const text = scope === 'full'
+      ? 'Пересчитан весь склад: всё, что не посчитано, станет отсутствующим (недостача). Продолжить?'
+      : 'Пересчитана часть склада: изменится только то, что посчитано. Продолжить?';
+    if (!window.confirm(text)) return;
+    runAuditAction(() => api.post(`/stocks/audits/${activeAudit.id}/finish`, { scope }), 'Не удалось завершить пересчёт');
+  };
+
+  const refreshAuditBook = () =>
+    runAuditAction(() => api.post(`/stocks/audits/${activeAudit.id}/refresh-book`), 'Не удалось обновить учёт');
+
+  const markAuditReported = () => {
+    if (!window.confirm('Расхождения внесены в Smartup? Документ будет закрыт.')) return;
+    runAuditAction(() => api.post(`/stocks/audits/${activeAudit.id}/reported`), 'Не удалось закрыть документ');
+  };
+
+  const downloadVariance = async () => {
+    if (!activeAudit) return;
+    try {
+      const res = await api.get(`/stocks/audits/${activeAudit.id}/variance.xlsx`, { responseType: 'blob' });
+      const url = URL.createObjectURL(res.data);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `Расхождения_${activeAudit.warehouse?.name || 'склад'}_${activeAudit.id.slice(0, 8)}.xlsx`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch {
+      alert('Не удалось скачать расхождения');
+    }
+  };
+
   const handleSaveAuditItems = async () => {
     if (!activeAudit) return;
     try {
       setSavingAudit(true);
-      const itemsPayload = Object.entries(auditActuals).map(([productId, actualQuantity]) => ({
-        productId,
-        actualQuantity: Number(actualQuantity || 0),
-      }));
-      const res = await api.put(`/stocks/audits/${activeAudit.id}/items`, { items: itemsPayload });
-      setActiveAudit(res.data);
+      const itemsPayload = changedAuditItems();
+      if (itemsPayload.length) await api.put(`/stocks/audits/${activeAudit.id}/items`, { items: itemsPayload });
+      await openAudit(activeAudit.id);
       alert('Данные фактических остатков сохранены!');
       loadAudits();
     } catch (err: any) {
@@ -179,11 +245,8 @@ export default function Warehouse() {
     }
     try {
       setCommittingAudit(true);
-      const itemsPayload = Object.entries(auditActuals).map(([productId, actualQuantity]) => ({
-        productId,
-        actualQuantity: Number(actualQuantity || 0),
-      }));
-      await api.put(`/stocks/audits/${activeAudit.id}/items`, { items: itemsPayload });
+      const itemsPayload = changedAuditItems();
+      if (itemsPayload.length) await api.put(`/stocks/audits/${activeAudit.id}/items`, { items: itemsPayload });
       await api.post(`/stocks/audits/${activeAudit.id}/commit`);
       alert('Инвентаризация успешно проведена! Остатки на складе синхронизированы.');
       await openAudit(activeAudit.id);
@@ -887,7 +950,7 @@ export default function Warehouse() {
                   </span>
                   <div className="flex items-baseline gap-1.5 mt-2">
                     <span className="text-2xl font-bold text-emerald-600 font-mono">
-                      {audits.filter((a) => a.status === 'completed').length}
+                      {audits.filter((a) => a.status === 'completed' || a.status === 'reported').length}
                     </span>
                     <span className="text-xs text-[#86868b]">актов</span>
                   </div>
@@ -900,7 +963,7 @@ export default function Warehouse() {
                   </span>
                   <div className="flex items-baseline gap-1.5 mt-2">
                     <span className="text-2xl font-bold text-amber-600 font-mono">
-                      {audits.filter((a) => a.status === 'draft').length}
+                      {audits.filter((a) => a.status === 'draft' || a.status === 'counted').length}
                     </span>
                     <span className="text-xs text-[#86868b]">актов</span>
                   </div>
@@ -968,7 +1031,7 @@ export default function Warehouse() {
                           const surplus = Number(a.totalSurplus || 0);
                           const shortage = Number(a.totalShortage || 0);
                           const net = Number(a.netVariance || 0);
-                          const isCompleted = a.status === 'completed';
+                          const badge = AUDIT_STATUS[a.status] ?? AUDIT_STATUS.draft;
 
                           return (
                             <tr key={a.id} className="hover:bg-slate-50/70 transition-colors">
@@ -999,15 +1062,7 @@ export default function Warehouse() {
                                 </span>
                               </td>
                               <td className="p-3.5">
-                                <span
-                                  className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                                    isCompleted
-                                      ? 'bg-emerald-50 text-emerald-700 border border-emerald-100'
-                                      : 'bg-amber-50 text-amber-700 border border-amber-100'
-                                  }`}
-                                >
-                                  {isCompleted ? 'Проведена' : 'Черновик'}
-                                </span>
+                                <span className={`px-2 py-0.5 rounded text-[10px] font-bold border ${badge.cls}`}>{badge.text}</span>
                               </td>
                               <td className="p-3.5 text-right space-x-2">
                                 <button
@@ -1051,14 +1106,9 @@ export default function Warehouse() {
                       <h3 className="font-bold text-base text-[#1d1d1f]">
                         Сличительная ведомость #{activeAudit.id.slice(0, 8).toUpperCase()}
                       </h3>
-                      <span
-                        className={`px-2.5 py-0.5 rounded-full text-xs font-bold ${
-                          activeAudit.status === 'completed'
-                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                            : 'bg-amber-50 text-amber-700 border border-amber-200'
-                        }`}
-                      >
-                        {activeAudit.status === 'completed' ? '✓ Проведена (Остатки обновлены)' : 'Черновик (Режим сверки)'}
+                      <span className={`px-2.5 py-0.5 rounded-full text-xs font-bold border ${(AUDIT_STATUS[activeAudit.status] ?? AUDIT_STATUS.draft).cls}`}>
+                        {(AUDIT_STATUS[activeAudit.status] ?? AUDIT_STATUS.draft).text}
+                        {activeAudit.scope ? ` · ${activeAudit.scope === 'full' ? 'весь склад' : 'часть склада'}` : ''}
                       </span>
                     </div>
                     <p className="text-xs text-[#86868b] mt-1">
@@ -1075,7 +1125,14 @@ export default function Warehouse() {
                       <Printer className="w-3.5 h-3.5" />
                       <span>Печать ведомости (A4)</span>
                     </button>
-                    {activeAudit.status === 'draft' && (
+                    <button
+                      onClick={downloadVariance}
+                      className="flex items-center gap-1.5 px-3 py-1.5 border border-[#e9e9e7] hover:bg-slate-50 text-slate-700 rounded-lg text-xs font-bold transition-all shadow-xs"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>Расхождения (Excel)</span>
+                    </button>
+                    {['draft', 'counted'].includes(activeAudit.status) && (
                       <>
                         <button
                           onClick={handleSaveAuditItems}
@@ -1085,19 +1142,81 @@ export default function Warehouse() {
                           <Save className="w-3.5 h-3.5" />
                           <span>{savingAudit ? 'Сохранение...' : 'Сохранить факт'}</span>
                         </button>
-                        <button
-                          onClick={handleCommitAudit}
-                          disabled={committingAudit}
-                          className="flex items-center gap-1.5 px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold transition-all shadow-sm disabled:opacity-50"
-                        >
-                          <CheckCircle2 className="w-3.5 h-3.5" />
-                          <span>{committingAudit ? 'Проведение...' : 'Провести инвентаризацию'}</span>
-                        </button>
+                        {activeAudit.status === 'draft' && (
+                          <>
+                            <button
+                              onClick={() => finishAudit('full')}
+                              disabled={auditBusy}
+                              className="px-3 py-1.5 bg-[#0071e3] hover:bg-[#0077ed] text-white rounded-lg text-xs font-bold disabled:opacity-50"
+                            >
+                              Завершить: весь склад
+                            </button>
+                            <button
+                              onClick={() => finishAudit('partial')}
+                              disabled={auditBusy}
+                              className="px-3 py-1.5 border border-[#0071e3] text-[#0071e3] hover:bg-blue-50 rounded-lg text-xs font-bold disabled:opacity-50"
+                            >
+                              Завершить: часть
+                            </button>
+                          </>
+                        )}
+                        {activeAudit.bookSource ? (
+                          activeAudit.status === 'counted' && (
+                            <button
+                              onClick={markAuditReported}
+                              disabled={auditBusy}
+                              className="flex items-center gap-1.5 px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold transition-all shadow-sm disabled:opacity-50"
+                            >
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                              <span>Внесено в {activeAudit.bookSourceLabel}</span>
+                            </button>
+                          )
+                        ) : (
+                          <button
+                            onClick={handleCommitAudit}
+                            disabled={committingAudit}
+                            className="flex items-center gap-1.5 px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold transition-all shadow-sm disabled:opacity-50"
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            <span>{committingAudit ? 'Проведение...' : 'Провести инвентаризацию'}</span>
+                          </button>
+                        )}
                       </>
                     )}
                   </div>
                 </div>
               </div>
+
+              {activeAudit.bookSource && (() => {
+                const asOf = activeAudit.bookAsOf ? new Date(activeAudit.bookAsOf) : null;
+                const newer = Boolean(smartup.dataDate && asOf && new Date(smartup.dataDate).getTime() > asOf.getTime() + 60_000);
+                const editable = ['draft', 'counted'].includes(activeAudit.status);
+                const counted = (activeAudit.items || []).filter((i: any) => i.counted).length;
+                return (
+                  <div className={`p-4 rounded-xl border text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${newer && editable ? 'bg-amber-50 border-amber-200 text-amber-800' : 'bg-blue-50/60 border-blue-100 text-slate-700'}`}>
+                    <div className="space-y-1">
+                      <p>
+                        Учёт — по выгрузке <b>{activeAudit.bookSourceLabel}</b> на{' '}
+                        <b>{asOf ? asOf.toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—'}</b>.
+                        Остатки ведёт {activeAudit.bookSourceLabel}: расхождения скачайте в Excel и внесите туда — они вернутся со следующей выгрузкой.
+                      </p>
+                      <p className="text-[11px] opacity-80">
+                        Посчитано {counted} из {(activeAudit.items || []).length} позиций.
+                        {newer && editable ? ' Есть более свежая выгрузка: обновите учёт, иначе отгрузки после старой выгрузки будут выглядеть как недостача.' : ''}
+                      </p>
+                    </div>
+                    {newer && editable && (
+                      <button
+                        onClick={refreshAuditBook}
+                        disabled={auditBusy}
+                        className="flex items-center gap-1.5 px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-lg font-bold whitespace-nowrap disabled:opacity-50"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" /> Обновить учёт
+                      </button>
+                    )}
+                  </div>
+                );
+              })()}
 
               {/* Real-time Audit KPI Cards */}
               {(() => {
@@ -1181,7 +1300,7 @@ export default function Warehouse() {
                   <span className="font-bold text-xs text-[#1d1d1f]">
                     Номенклатурный перечень и фактический подсчет ({(activeAudit.items || []).length} позиций)
                   </span>
-                  {activeAudit.status === 'draft' && (
+                  {['draft', 'counted'].includes(activeAudit.status) && (
                     <span className="text-[11px] text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
                       Введите фактическое количество товара. Расхождения и суммы пересчитываются моментально.
                     </span>
@@ -1210,7 +1329,7 @@ export default function Warehouse() {
                         const diff = actual - book;
                         const cost = Number(item.costPrice || 0);
                         const diffAmt = diff * cost;
-                        const isDraft = activeAudit.status === 'draft';
+                        const isDraft = ['draft', 'counted'].includes(activeAudit.status);
 
                         return (
                           <tr key={item.id} className={`hover:bg-slate-50 transition-colors ${diff !== 0 ? (diff > 0 ? 'bg-emerald-50/20' : 'bg-rose-50/20') : ''}`}>
