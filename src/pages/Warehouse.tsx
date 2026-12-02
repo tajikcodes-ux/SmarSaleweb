@@ -3,14 +3,21 @@ import api from '../services/api';
 import { useScope } from '../context/ScopeContext';
 import StockJournal from '../components/StockJournal';
 import { useSmartupStatus } from '../utils/smartupImport';
+import { can } from '../utils/permissions';
 import { Warehouse as WarehouseIcon, Package, Check, Play, Printer, Plus, Edit, Trash, MapPin, Building2, Boxes, ClipboardCheck, CheckCircle2, Save, ArrowLeft, Download, RefreshCw, AlertTriangle, Info, TrendingDown, Truck, ShoppingCart, ShieldAlert } from 'lucide-react';
 
 const AUDIT_STATUS: Record<string, { text: string; cls: string }> = {
   draft: { text: 'Идёт пересчёт', cls: 'bg-amber-50 text-amber-700 border-amber-200' },
   counted: { text: 'Пересчёт завершён', cls: 'bg-blue-50 text-blue-700 border-blue-200' },
   completed: { text: 'Проведена', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
-  reported: { text: 'Внесена в Smartup', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
+  reported: { text: 'Расхождения внесены в учёт', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
 };
+
+/** A count's status; once reported it names the system its differences went to */
+function auditStatus(audit: any): { text: string; cls: string } {
+  const status = AUDIT_STATUS[audit?.status] ?? AUDIT_STATUS.draft;
+  return audit?.status === 'reported' && audit?.bookSourceLabel ? { ...status, text: `Внесена в ${audit.bookSourceLabel}` } : status;
+}
 
 export default function Warehouse() {
   const { selectedBranchId, selectedBrandId, matchOrder, matchProduct } = useScope();
@@ -55,6 +62,14 @@ export default function Warehouse() {
   const [auditLoaded, setAuditLoaded] = useState<Record<string, number>>({});
   const [auditBusy, setAuditBusy] = useState(false);
   const smartup = useSmartupStatus();
+  // Purchase cost and money worked out from it: the server sends them only to roles allowed to see cost
+  const viewCost = can('catalog', 'view_cost');
+  const fmtCost = (v: number) => (viewCost && Number.isFinite(v) ? v.toFixed(2) : '—');
+  const autoOrderTotal = () =>
+    (reorderData?.suggestions || []).reduce(
+      (acc: number, s: any) => acc + (autoOrderQuantities[s.product.id] || 0) * Number(s.product.costPrice || Number(s.product.price) * 0.7),
+      0,
+    );
 
   // Auto-order and suggestions states
   const [reorderData, setReorderData] = useState<{
@@ -286,10 +301,10 @@ export default function Warehouse() {
           <td style="text-align: right; border: 1px solid #cbd5e1; padding: 6px; color: ${diffColor}; font-weight: bold;">
             ${diff > 0 ? '+' : ''}${diff.toFixed(2)}
           </td>
-          <td style="text-align: right; border: 1px solid #cbd5e1; padding: 6px;">${cost.toFixed(2)}</td>
+          ${viewCost ? `<td style="text-align: right; border: 1px solid #cbd5e1; padding: 6px;">${cost.toFixed(2)}</td>
           <td style="text-align: right; border: 1px solid #cbd5e1; padding: 6px; color: ${diffColor}; font-weight: bold;">
             ${diffAmt > 0 ? '+' : ''}${diffAmt.toFixed(2)}
-          </td>
+          </td>` : ''}
         </tr>
       `;
     }).join('');
@@ -324,8 +339,8 @@ export default function Warehouse() {
               <p style="margin: 3px 0;"><strong>Дата проведения:</strong> ${new Date(doc.auditDate || doc.createdAt).toLocaleString('ru-RU')}</p>
             </div>
             <div style="text-align: right;">
-              <p style="margin: 3px 0;"><strong>Организация:</strong> SmartSale FMCG Distribution</p>
-              <p style="margin: 3px 0;"><strong>Статус:</strong> ${doc.status === 'completed' ? 'ПРОВЕДЕНА' : 'ЧЕРНОВИК'}</p>
+              <p style="margin: 3px 0;"><strong>Организация:</strong> ${doc.company?.name || '—'}</p>
+              <p style="margin: 3px 0;"><strong>Статус:</strong> ${auditStatus(doc).text}</p>
               <p style="margin: 3px 0;"><strong>Провел:</strong> ${doc.conductedBy ? doc.conductedBy.firstName + ' ' + (doc.conductedBy.lastName || '') : 'Материально-ответственное лицо'}</p>
             </div>
           </div>
@@ -340,8 +355,7 @@ export default function Warehouse() {
                 <th style="width: 70px;">Учет</th>
                 <th style="width: 70px;">Факт</th>
                 <th style="width: 80px;">Разница</th>
-                <th style="width: 70px;">Цена TJS</th>
-                <th style="width: 90px;">Сумма TJS</th>
+                ${viewCost ? '<th style="width: 70px;">Цена TJS</th><th style="width: 90px;">Сумма TJS</th>' : ''}
               </tr>
             </thead>
             <tbody>
@@ -350,11 +364,12 @@ export default function Warehouse() {
           </table>
 
           <div class="totals-box">
-            <div style="color: #15803d;">Излишки (+): ${surplus.toFixed(2)} TJS</div>
+            ${viewCost ? `<div style="color: #15803d;">Излишки (+): ${surplus.toFixed(2)} TJS</div>
             <div style="color: #b91c1c;">Недостачи (-): ${shortage.toFixed(2)} TJS</div>
             <div style="color: ${net >= 0 ? '#15803d' : '#b91c1c'}; border: 1px solid #cbd5e1; padding: 4px 8px; border-radius: 4px;">
               Сальдо: ${net >= 0 ? '+' : ''}${net.toFixed(2)} TJS
-            </div>
+            </div>` : `<div style="color: #15803d;">Позиций с излишком: ${(doc.items || []).filter((i: any) => Number(auditActuals[i.productId] ?? i.actualQuantity) > Number(i.bookQuantity)).length}</div>
+            <div style="color: #b91c1c;">Позиций с недостачей: ${(doc.items || []).filter((i: any) => Number(auditActuals[i.productId] ?? i.actualQuantity) < Number(i.bookQuantity)).length}</div>`}
           </div>
 
           <div class="signatures">
@@ -413,7 +428,7 @@ export default function Warehouse() {
       .map(s => ({
         productId: s.product.id,
         quantity: Number(autoOrderQuantities[s.product.id]),
-        price: Number(s.product.costPrice || Number(s.product.price) * 0.7),
+        ...(viewCost ? { price: Number(s.product.costPrice || Number(s.product.price) * 0.7) } : {}),
       }));
 
     if (items.length === 0) {
@@ -1019,9 +1034,13 @@ export default function Warehouse() {
                           <th className="p-3.5">Склад</th>
                           <th className="p-3.5">Ответственный</th>
                           <th className="p-3.5">Позиций</th>
-                          <th className="p-3.5">Излишки (+)</th>
-                          <th className="p-3.5">Недостачи (-)</th>
-                          <th className="p-3.5">Сальдо</th>
+                          {viewCost && (
+                            <>
+                              <th className="p-3.5">Излишки (+)</th>
+                              <th className="p-3.5">Недостачи (-)</th>
+                              <th className="p-3.5">Сальдо</th>
+                            </>
+                          )}
                           <th className="p-3.5">Статус</th>
                           <th className="p-3.5 text-right">Действия</th>
                         </tr>
@@ -1031,7 +1050,7 @@ export default function Warehouse() {
                           const surplus = Number(a.totalSurplus || 0);
                           const shortage = Number(a.totalShortage || 0);
                           const net = Number(a.netVariance || 0);
-                          const badge = AUDIT_STATUS[a.status] ?? AUDIT_STATUS.draft;
+                          const badge = auditStatus(a);
 
                           return (
                             <tr key={a.id} className="hover:bg-slate-50/70 transition-colors">
@@ -1050,17 +1069,21 @@ export default function Warehouse() {
                               <td className="p-3.5 font-mono">
                                 {a._count?.items || a.totalItems || 0} шт.
                               </td>
-                              <td className="p-3.5 font-mono font-semibold text-emerald-600">
-                                {surplus > 0 ? `+${surplus.toFixed(2)}` : '0.00'} TJS
-                              </td>
-                              <td className="p-3.5 font-mono font-semibold text-rose-600">
-                                {shortage > 0 ? `-${shortage.toFixed(2)}` : '0.00'} TJS
-                              </td>
-                              <td className="p-3.5 font-mono font-bold">
-                                <span className={net > 0 ? 'text-emerald-600' : net < 0 ? 'text-rose-600' : 'text-slate-600'}>
-                                  {net > 0 ? `+${net.toFixed(2)}` : net.toFixed(2)} TJS
-                                </span>
-                              </td>
+                              {viewCost && (
+                                <>
+                                  <td className="p-3.5 font-mono font-semibold text-emerald-600">
+                                    {surplus > 0 ? `+${surplus.toFixed(2)}` : '0.00'} TJS
+                                  </td>
+                                  <td className="p-3.5 font-mono font-semibold text-rose-600">
+                                    {shortage > 0 ? `-${shortage.toFixed(2)}` : '0.00'} TJS
+                                  </td>
+                                  <td className="p-3.5 font-mono font-bold">
+                                    <span className={net > 0 ? 'text-emerald-600' : net < 0 ? 'text-rose-600' : 'text-slate-600'}>
+                                      {net > 0 ? `+${net.toFixed(2)}` : net.toFixed(2)} TJS
+                                    </span>
+                                  </td>
+                                </>
+                              )}
                               <td className="p-3.5">
                                 <span className={`px-2 py-0.5 rounded text-[10px] font-bold border ${badge.cls}`}>{badge.text}</span>
                               </td>
@@ -1106,8 +1129,8 @@ export default function Warehouse() {
                       <h3 className="font-bold text-base text-[#1d1d1f]">
                         Сличительная ведомость #{activeAudit.id.slice(0, 8).toUpperCase()}
                       </h3>
-                      <span className={`px-2.5 py-0.5 rounded-full text-xs font-bold border ${(AUDIT_STATUS[activeAudit.status] ?? AUDIT_STATUS.draft).cls}`}>
-                        {(AUDIT_STATUS[activeAudit.status] ?? AUDIT_STATUS.draft).text}
+                      <span className={`px-2.5 py-0.5 rounded-full text-xs font-bold border ${auditStatus(activeAudit).cls}`}>
+                        {auditStatus(activeAudit).text}
                         {activeAudit.scope ? ` · ${activeAudit.scope === 'full' ? 'весь склад' : 'часть склада'}` : ''}
                       </span>
                     </div>
@@ -1222,70 +1245,46 @@ export default function Warehouse() {
               {(() => {
                 let liveSurplus = 0;
                 let liveShortage = 0;
-                let liveDiscrepancies = 0;
-
+                let surplusLines = 0;
+                let shortageLines = 0;
                 (activeAudit.items || []).forEach((item: any) => {
                   const book = Number(item.bookQuantity || 0);
                   const actual = Number(auditActuals[item.productId] !== undefined ? auditActuals[item.productId] : item.actualQuantity || 0);
                   const diff = actual - book;
-                  const cost = Number(item.costPrice || 0);
-                  const amt = diff * cost;
-                  if (amt > 0) {
-                    liveSurplus += amt;
-                    liveDiscrepancies++;
-                  } else if (amt < 0) {
-                    liveShortage += Math.abs(amt);
-                    liveDiscrepancies++;
-                  }
+                  const amt = diff * Number(item.costPrice || 0);
+                  if (diff > 0) surplusLines++;
+                  if (diff < 0) shortageLines++;
+                  if (amt > 0) liveSurplus += amt;
+                  if (amt < 0) liveShortage -= amt;
                 });
-
                 const liveNet = liveSurplus - liveShortage;
-
+                const money = (v: number) => v.toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+                const cards = viewCost
+                  ? [
+                      { label: 'Излишки (+)', value: `+${money(liveSurplus)}`, unit: 'TJS', tone: 'text-emerald-600' },
+                      { label: 'Недостачи (-)', value: `-${money(liveShortage)}`, unit: 'TJS', tone: 'text-rose-600' },
+                      { label: 'Итоговое сальдо', value: `${liveNet >= 0 ? '+' : ''}${money(liveNet)}`, unit: 'TJS', tone: liveNet >= 0 ? 'text-emerald-600' : 'text-rose-600' },
+                    ]
+                  : [
+                      { label: 'Позиций с излишком', value: String(surplusLines), unit: '', tone: 'text-emerald-600' },
+                      { label: 'Позиций с недостачей', value: String(shortageLines), unit: '', tone: 'text-rose-600' },
+                    ];
                 return (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                    <div className="bg-white p-4 border border-[#e9e9e7] rounded-xl shadow-xs">
-                      <span className="text-[10px] uppercase font-bold text-emerald-700 tracking-wider block">
-                        Излишки (+)
-                      </span>
-                      <div className="flex items-baseline gap-1 mt-1.5">
-                        <span className="text-xl font-bold text-emerald-600 font-mono">
-                          +{liveSurplus.toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                        </span>
-                        <span className="text-[11px] text-emerald-600 font-bold">TJS</span>
+                  <div className={`grid grid-cols-1 sm:grid-cols-2 ${viewCost ? 'lg:grid-cols-4' : 'lg:grid-cols-3'} gap-4`}>
+                    {cards.map((c) => (
+                      <div key={c.label} className="bg-white p-4 border border-[#e9e9e7] rounded-xl shadow-xs">
+                        <span className="text-[10px] uppercase font-bold text-[#86868b] tracking-wider block">{c.label}</span>
+                        <div className="flex items-baseline gap-1 mt-1.5">
+                          <span className={`text-xl font-bold font-mono ${c.tone}`}>{c.value}</span>
+                          {c.unit && <span className="text-[11px] text-slate-500 font-bold">{c.unit}</span>}
+                        </div>
                       </div>
-                    </div>
-
+                    ))}
                     <div className="bg-white p-4 border border-[#e9e9e7] rounded-xl shadow-xs">
-                      <span className="text-[10px] uppercase font-bold text-rose-700 tracking-wider block">
-                        Недостачи (-)
-                      </span>
+                      <span className="text-[10px] uppercase font-bold text-[#86868b] tracking-wider block">Позиций с расхождением</span>
                       <div className="flex items-baseline gap-1 mt-1.5">
-                        <span className="text-xl font-bold text-rose-600 font-mono">
-                          -{liveShortage.toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                        </span>
-                        <span className="text-[11px] text-rose-600 font-bold">TJS</span>
-                      </div>
-                    </div>
-
-                    <div className="bg-white p-4 border border-[#e9e9e7] rounded-xl shadow-xs">
-                      <span className="text-[10px] uppercase font-bold text-[#86868b] tracking-wider block">
-                        Итоговое сальдо
-                      </span>
-                      <div className="flex items-baseline gap-1 mt-1.5">
-                        <span className={`text-xl font-bold font-mono ${liveNet >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>
-                          {liveNet >= 0 ? `+${liveNet.toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : liveNet.toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                        </span>
-                        <span className="text-[11px] text-slate-500 font-bold">TJS</span>
-                      </div>
-                    </div>
-
-                    <div className="bg-white p-4 border border-[#e9e9e7] rounded-xl shadow-xs">
-                      <span className="text-[10px] uppercase font-bold text-[#86868b] tracking-wider block">
-                        Позиций с расхождением
-                      </span>
-                      <div className="flex items-baseline gap-1 mt-1.5">
-                        <span className={`text-xl font-bold font-mono ${liveDiscrepancies > 0 ? 'text-amber-600' : 'text-emerald-600'}`}>
-                          {liveDiscrepancies}
+                        <span className={`text-xl font-bold font-mono ${surplusLines + shortageLines > 0 ? 'text-amber-600' : 'text-emerald-600'}`}>
+                          {surplusLines + shortageLines}
                         </span>
                         <span className="text-[11px] text-slate-500">из {(activeAudit.items || []).length} товаров</span>
                       </div>
@@ -1318,8 +1317,8 @@ export default function Warehouse() {
                         <th className="p-3 text-right">Учет (книжный)</th>
                         <th className="p-3 text-right w-32">Факт (наличие)</th>
                         <th className="p-3 text-right">Расхождение</th>
-                        <th className="p-3 text-right">Цена (TJS)</th>
-                        <th className="p-3 text-right">Сумма (TJS)</th>
+                        {viewCost && <th className="p-3 text-right">Цена (TJS)</th>}
+                        {viewCost && <th className="p-3 text-right">Сумма (TJS)</th>}
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#e9e9e7]/70">
@@ -1369,18 +1368,22 @@ export default function Warehouse() {
                                 </span>
                               )}
                             </td>
-                            <td className="p-3 text-right font-mono text-slate-600">
-                              {cost.toFixed(2)}
-                            </td>
-                            <td className="p-3 text-right font-mono font-bold">
-                              {diffAmt === 0 ? (
-                                <span className="text-slate-400">0.00</span>
-                              ) : (
-                                <span className={diffAmt > 0 ? 'text-emerald-600' : 'text-rose-600'}>
-                                  {diffAmt > 0 ? `+${diffAmt.toFixed(2)}` : diffAmt.toFixed(2)}
-                                </span>
-                              )}
-                            </td>
+                            {viewCost && (
+                              <td className="p-3 text-right font-mono text-slate-600">
+                                {cost.toFixed(2)}
+                              </td>
+                            )}
+                            {viewCost && (
+                              <td className="p-3 text-right font-mono font-bold">
+                                {diffAmt === 0 ? (
+                                  <span className="text-slate-400">0.00</span>
+                                ) : (
+                                  <span className={diffAmt > 0 ? 'text-emerald-600' : 'text-rose-600'}>
+                                    {diffAmt > 0 ? `+${diffAmt.toFixed(2)}` : diffAmt.toFixed(2)}
+                                  </span>
+                                )}
+                              </td>
+                            )}
                           </tr>
                         );
                       })}
@@ -1455,17 +1458,11 @@ export default function Warehouse() {
               </div>
               <div className="mt-3 flex items-baseline gap-2">
                 <span className="text-2xl font-bold text-[#1d1d1f]">
-                  {reorderData.suggestions
-                    .reduce((acc, s) => {
-                      const qty = autoOrderQuantities[s.product.id] || 0;
-                      const cost = Number(s.product.costPrice || Number(s.product.price) * 0.7);
-                      return acc + qty * cost;
-                    }, 0)
-                    .toLocaleString('ru-RU', { maximumFractionDigits: 2 })}
+                  {viewCost ? autoOrderTotal().toLocaleString('ru-RU', { maximumFractionDigits: 2 }) : '—'}
                 </span>
                 <span className="text-xs text-[#86868b]">TJS</span>
               </div>
-              <p className="text-[11px] text-[#86868b] mt-1">Расчет по себестоимости</p>
+              <p className="text-[11px] text-[#86868b] mt-1">{viewCost ? 'Расчет по себестоимости' : 'Сумма видна сотрудникам с правом на себестоимость'}</p>
             </div>
           </div>
 
@@ -1633,7 +1630,7 @@ export default function Warehouse() {
                             />
                           </td>
                           <td className="p-3 text-right font-mono font-bold text-slate-800">
-                            {lineCost.toFixed(2)}
+                            {fmtCost(lineCost)}
                           </td>
                         </tr>
                       );
@@ -1726,11 +1723,11 @@ export default function Warehouse() {
                           <div>
                             <span className="font-semibold text-slate-800 block">{s.product.name}</span>
                             <span className="text-[10px] text-slate-400 font-mono">
-                              {qty} {s.product.unit || 'шт'} &times; {cost.toFixed(2)} TJS
+                              {qty} {s.product.unit || 'шт'} &times; {fmtCost(cost)} TJS
                             </span>
                           </div>
                           <span className="font-mono font-bold text-slate-900">
-                            {(qty * cost).toFixed(2)} TJS
+                            {fmtCost(qty * cost)} TJS
                           </span>
                         </div>
                       );
@@ -1741,13 +1738,7 @@ export default function Warehouse() {
               <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg flex justify-between items-center text-xs">
                 <span className="font-bold text-slate-700">Итоговая сумма заказа:</span>
                 <span className="text-base font-bold text-[#1d1d1f] font-mono">
-                  {reorderData.suggestions
-                    .reduce((acc, s) => {
-                      const qty = autoOrderQuantities[s.product.id] || 0;
-                      const cost = Number(s.product.costPrice || Number(s.product.price) * 0.7);
-                      return acc + qty * cost;
-                    }, 0)
-                    .toFixed(2)}{' '}
+                  {fmtCost(autoOrderTotal())}{' '}
                   TJS
                 </span>
               </div>

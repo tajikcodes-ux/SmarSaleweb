@@ -1,4 +1,5 @@
 import { useEffect, useState, useMemo } from 'react';
+import { can } from '../utils/permissions';
 import api from '../services/api';
 import { 
   Plus, Package, Map, Edit, Trash, Users, ArrowLeftRight, Check, X, ClipboardList,
@@ -755,6 +756,7 @@ export default function Catalog() {
               setImportError('');
               setShowImportModal(true);
             }}
+            hidden={!can('catalog', 'edit_prices')}
             className="flex items-center gap-1.5 px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl font-bold text-xs transition-all shadow-sm"
           >
             <FileSpreadsheet className="w-4 h-4" />
@@ -913,7 +915,9 @@ export default function Catalog() {
               type="number"
               step="any"
               placeholder="Цена (TJS)*"
-              required
+              required={can('catalog', 'edit_prices')}
+              disabled={!can('catalog', 'edit_prices')}
+              title={can('catalog', 'edit_prices') ? undefined : 'Менять цены может сотрудник с правом «Каталог: менять цены»'}
               value={price || ''}
               onChange={(e) => setPrice(parseFloat(e.target.value))}
               className="bg-[#f8f9fa] border border-[#e3e3e8] rounded-xl p-3 text-xs focus:outline-none focus:border-[#0b57d0] text-[#1d1d1f]"
@@ -977,6 +981,7 @@ export default function Catalog() {
                         type="number"
                         step="any"
                         placeholder={`Базовая: ${price || 0}`}
+                        disabled={!can('catalog', 'edit_prices')}
                         value={prodCustomPrices[cat.id] ?? ''}
                         onChange={(e) => {
                           const val = e.target.value;
