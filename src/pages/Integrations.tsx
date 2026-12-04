@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import api from '../services/api';
 import { AlertTriangle, CheckCircle2, FileArchive, Loader2, Upload, XCircle } from 'lucide-react';
 import AgentMapping from '../components/AgentMapping';
+import SmartupConnection from '../components/SmartupConnection';
 
 interface Report {
   dataDate: string;
@@ -186,6 +187,7 @@ export default function Integrations() {
 
   return (
     <div className="space-y-6">
+      <SmartupConnection />
       <div className="bg-white border border-[#e3e3e8] p-5 rounded-2xl shadow-sm space-y-4">
         <div>
           <h2 className="text-base font-bold text-[#1d1d1f] flex items-center gap-2">
