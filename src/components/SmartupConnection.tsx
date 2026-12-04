@@ -11,7 +11,10 @@ interface Connection {
   checkError?: string | null;
   limits?: { hasLimit: boolean; perDay: number | null; perRequest: number | null; daysBack: number | null; usedToday: number | null; leftToday: number | null } | null;
   ordersToday?: number | null;
+  sync?: Record<string, { syncedAt: string | null; ok: boolean | null; error: string | null; stats: { read?: number; saved?: number; removed?: number; lines?: number } | null }>;
 }
+
+const ENTITY_LABELS: Record<string, string> = { orders: 'Заказы', returns: 'Возвраты', payments: 'Оплаты' };
 
 /**
  * The company's connection to the Smartup API. The password is sent once and stored encrypted on the server; the page
@@ -23,6 +26,30 @@ export default function SmartupConnection() {
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [syncing, setSyncing] = useState(false);
+
+  const reload = () => api.get('/integrations/smartup/connection').then((res) => setConn(res.data));
+
+  // While a run goes on in the background, the state is read again every few seconds
+  useEffect(() => {
+    if (!syncing) return;
+    const started = Date.now();
+    const timer = setInterval(() => {
+      reload().catch(() => undefined);
+      if (Date.now() - started > 10 * 60_000) setSyncing(false);
+    }, 5000);
+    return () => clearInterval(timer);
+  }, [syncing]);
+
+  const syncNow = async () => {
+    setError('');
+    try {
+      await api.post('/integrations/smartup/connection/sync');
+      setSyncing(true);
+    } catch (err: any) {
+      setError(err.response?.data?.message || 'Не удалось запустить синхронизацию');
+    }
+  };
 
   useEffect(() => {
     api.get('/integrations/smartup/connection')
@@ -35,7 +62,7 @@ export default function SmartupConnection() {
     setError('');
     try {
       const res = await action();
-      setConn(res.data);
+      setConn({ ...res.data, sync: res.data.sync ?? conn?.sync });
       setPassword('');
     } catch (err: any) {
       setError(err.response?.data?.message || 'Не удалось выполнить');
@@ -82,13 +109,14 @@ export default function SmartupConnection() {
           />
         </label>
         <label className="flex flex-col gap-1 text-xs text-[#6a6a65] flex-1">
-          Пароль {conn.connected && <span className="text-[10px] text-[#86868b]">(пусто — оставить сохранённый)</span>}
+          Пароль
           <input
             id="smartup-password"
             type="password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             autoComplete="new-password"
+            placeholder={conn.connected ? 'Пусто — оставить сохранённый' : ''}
             className="bg-[#f8f9fa] border border-[#e3e3e8] rounded-xl p-2.5 text-xs text-[#1d1d1f] focus:outline-none focus:border-[#0b57d0]"
           />
         </label>
@@ -130,6 +158,47 @@ export default function SmartupConnection() {
             </p>
           )}
           {conn.checkOk && conn.limits && !conn.limits.hasLimit && <p>Лимитов запросов для компании не задано.</p>}
+        </div>
+      )}
+
+      {conn.connected && conn.checkOk && (
+        <div className="space-y-2">
+          <div className="flex items-center justify-between gap-3">
+            <p className="text-xs text-[#6a6a65]">
+              Синхронизация идёт сама каждые 5 минут с 8:00 до 21:00. Заказы, возвраты и оплаты в архиве продаж — из API, со строками товаров.
+            </p>
+            <button
+              onClick={syncNow}
+              disabled={syncing}
+              className="px-3 py-2 border border-[#0b57d0] text-[#0b57d0] hover:bg-blue-50 rounded-xl text-xs font-bold whitespace-nowrap disabled:opacity-50 flex items-center gap-1.5"
+            >
+              {syncing && <Loader2 className="w-3.5 h-3.5 animate-spin" />} {syncing ? 'Идёт синхронизация…' : 'Синхронизировать сейчас'}
+            </button>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead className="text-[10px] uppercase tracking-wider text-[#86868b]">
+                <tr><th className="text-left p-2">Что</th><th className="text-left p-2">Последняя синхронизация</th><th className="text-right p-2">Прочитано</th><th className="text-right p-2">Сохранено</th><th className="text-right p-2">Убрано</th><th className="text-right p-2">Строк товаров</th></tr>
+              </thead>
+              <tbody className="divide-y divide-[#e3e3e8]/60">
+                {['orders', 'returns', 'payments'].map((key) => {
+                  const st = conn.sync?.[key];
+                  return (
+                    <tr key={key}>
+                      <td className="p-2 font-semibold">{ENTITY_LABELS[key]}</td>
+                      <td className={`p-2 ${st?.ok === false ? 'text-rose-600' : ''}`}>
+                        {!st ? 'ещё не было' : st.ok === false ? `ошибка: ${st.error}` : st.syncedAt ? new Date(st.syncedAt).toLocaleString('ru-RU') : '—'}
+                      </td>
+                      <td className="p-2 text-right font-mono">{n(st?.stats?.read)}</td>
+                      <td className="p-2 text-right font-mono">{n(st?.stats?.saved)}</td>
+                      <td className="p-2 text-right font-mono">{n(st?.stats?.removed)}</td>
+                      <td className="p-2 text-right font-mono">{n(st?.stats?.lines)}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
     </div>
