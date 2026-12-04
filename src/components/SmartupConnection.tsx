@@ -11,10 +11,10 @@ interface Connection {
   checkError?: string | null;
   limits?: { hasLimit: boolean; perDay: number | null; perRequest: number | null; daysBack: number | null; usedToday: number | null; leftToday: number | null } | null;
   ordersToday?: number | null;
-  sync?: Record<string, { syncedAt: string | null; ok: boolean | null; error: string | null; stats: { read?: number; saved?: number; removed?: number; lines?: number; filled?: number; createdFromDocuments?: number; linkedDocuments?: number; filials?: Record<string, string> } | null }>;
+  sync?: Record<string, { syncedAt: string | null; ok: boolean | null; error: string | null; stats: { read?: number; saved?: number; removed?: number; lines?: number; filled?: number; createdFromDocuments?: number; linkedDocuments?: number; filials?: Record<string, string>; pricesFrom?: string | null; stock?: Record<string, { changed: number; after: number } | string> } | null }>;
 }
 
-const ENTITY_LABELS: Record<string, string> = { orders: 'Заказы', returns: 'Возвраты', payments: 'Оплаты', clients: 'Клиенты' };
+const ENTITY_LABELS: Record<string, string> = { orders: 'Заказы', returns: 'Возвраты', payments: 'Оплаты', clients: 'Клиенты', catalog: 'Товары, цены, остатки' };
 
 /**
  * The company's connection to the Smartup API. The password is sent once and stored encrypted on the server; the page
@@ -165,7 +165,7 @@ export default function SmartupConnection() {
         <div className="space-y-2">
           <div className="flex items-center justify-between gap-3">
             <p className="text-xs text-[#6a6a65]">
-              Синхронизация идёт сама каждые 5 минут с 8:00 до 21:00. Заказы, возвраты и оплаты в архиве продаж — из API, со строками товаров. Карточки клиентов — раз в час: новые создаются, у имеющихся заполняются только пустые поля.
+              Синхронизация идёт сама каждые 5 минут с 8:00 до 21:00. Заказы, возвраты и оплаты в архиве продаж — из API, со строками товаров. Раз в час — карточки клиентов (новые создаются, у имеющихся заполняются только пустые поля), товары, цены и остатки складов.
             </p>
             <button
               onClick={syncNow}
@@ -181,7 +181,7 @@ export default function SmartupConnection() {
                 <tr><th className="text-left p-2">Что</th><th className="text-left p-2">Последняя синхронизация</th><th className="text-right p-2">Прочитано</th><th className="text-right p-2">Сохранено</th><th className="text-right p-2">Убрано</th><th className="text-right p-2">Строк товаров</th></tr>
               </thead>
               <tbody className="divide-y divide-[#e3e3e8]/60">
-                {['orders', 'returns', 'payments', 'clients'].map((key) => {
+                {['orders', 'returns', 'payments', 'clients', 'catalog'].map((key) => {
                   const st = conn.sync?.[key];
                   return (
                     <tr key={key}>
@@ -192,7 +192,7 @@ export default function SmartupConnection() {
                       <td className="p-2 text-right font-mono">{n(st?.stats?.read)}</td>
                       <td className="p-2 text-right font-mono">{n(st?.stats?.saved)}</td>
                       <td className="p-2 text-right font-mono">{n(st?.stats?.removed)}</td>
-                      <td className="p-2 text-right font-mono">{key === 'clients' ? '—' : n(st?.stats?.lines)}</td>
+                      <td className="p-2 text-right font-mono">{key === 'clients' || key === 'catalog' ? '—' : n(st?.stats?.lines)}</td>
                     </tr>
                   );
                 })}
@@ -213,6 +213,26 @@ export default function SmartupConnection() {
                   <p className="text-amber-700">
                     Карточки не читаются: {closed.map(([name, why]) => `${name} — ${why}`).join('; ')}. Администратор Smartup может дать пользователю
                     подключения доступ к этим филиалам и право «Экспорт» в справочнике юридических лиц.
+                  </p>
+                )}
+              </div>
+            );
+          })()}
+          {(() => {
+            const cs = conn.sync?.catalog?.stats;
+            if (!cs) return null;
+            const stock = Object.entries(cs.stock ?? {});
+            const closed = Object.entries(cs.filials ?? {}).filter(([, v]) => v !== 'ok');
+            return (
+              <div className="text-xs text-[#6a6a65] space-y-1">
+                <p>
+                  Цены — по филиалу {cs.pricesFrom ?? '—'}. Остатки из API:{' '}
+                  {stock.length ? stock.map(([name, s]) => (typeof s === 'string' ? `${name} — ${s}` : `${name} — ${n(s.after)} ед., изменено позиций ${n(s.changed)}`)).join('; ') : 'ни одного филиала'}.
+                  Остальные филиалы — из архива.
+                </p>
+                {closed.length > 0 && (
+                  <p className="text-amber-700">
+                    Остатки не читаются: {closed.map(([name, why]) => `${name} — ${why}`).join('; ')}. Нужны доступ к филиалу и право «Экспорт» на склады и остатки.
                   </p>
                 )}
               </div>
