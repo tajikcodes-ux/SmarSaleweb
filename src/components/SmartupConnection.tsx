@@ -11,10 +11,10 @@ interface Connection {
   checkError?: string | null;
   limits?: { hasLimit: boolean; perDay: number | null; perRequest: number | null; daysBack: number | null; usedToday: number | null; leftToday: number | null } | null;
   ordersToday?: number | null;
-  sync?: Record<string, { syncedAt: string | null; ok: boolean | null; error: string | null; stats: { read?: number; saved?: number; removed?: number; lines?: number } | null }>;
+  sync?: Record<string, { syncedAt: string | null; ok: boolean | null; error: string | null; stats: { read?: number; saved?: number; removed?: number; lines?: number; filled?: number; createdFromDocuments?: number; linkedDocuments?: number; filials?: Record<string, string> } | null }>;
 }
 
-const ENTITY_LABELS: Record<string, string> = { orders: 'Заказы', returns: 'Возвраты', payments: 'Оплаты' };
+const ENTITY_LABELS: Record<string, string> = { orders: 'Заказы', returns: 'Возвраты', payments: 'Оплаты', clients: 'Клиенты' };
 
 /**
  * The company's connection to the Smartup API. The password is sent once and stored encrypted on the server; the page
@@ -165,7 +165,7 @@ export default function SmartupConnection() {
         <div className="space-y-2">
           <div className="flex items-center justify-between gap-3">
             <p className="text-xs text-[#6a6a65]">
-              Синхронизация идёт сама каждые 5 минут с 8:00 до 21:00. Заказы, возвраты и оплаты в архиве продаж — из API, со строками товаров.
+              Синхронизация идёт сама каждые 5 минут с 8:00 до 21:00. Заказы, возвраты и оплаты в архиве продаж — из API, со строками товаров. Карточки клиентов — раз в час: новые создаются, у имеющихся заполняются только пустые поля.
             </p>
             <button
               onClick={syncNow}
@@ -181,7 +181,7 @@ export default function SmartupConnection() {
                 <tr><th className="text-left p-2">Что</th><th className="text-left p-2">Последняя синхронизация</th><th className="text-right p-2">Прочитано</th><th className="text-right p-2">Сохранено</th><th className="text-right p-2">Убрано</th><th className="text-right p-2">Строк товаров</th></tr>
               </thead>
               <tbody className="divide-y divide-[#e3e3e8]/60">
-                {['orders', 'returns', 'payments'].map((key) => {
+                {['orders', 'returns', 'payments', 'clients'].map((key) => {
                   const st = conn.sync?.[key];
                   return (
                     <tr key={key}>
@@ -192,13 +192,32 @@ export default function SmartupConnection() {
                       <td className="p-2 text-right font-mono">{n(st?.stats?.read)}</td>
                       <td className="p-2 text-right font-mono">{n(st?.stats?.saved)}</td>
                       <td className="p-2 text-right font-mono">{n(st?.stats?.removed)}</td>
-                      <td className="p-2 text-right font-mono">{n(st?.stats?.lines)}</td>
+                      <td className="p-2 text-right font-mono">{key === 'clients' ? '—' : n(st?.stats?.lines)}</td>
                     </tr>
                   );
                 })}
               </tbody>
             </table>
           </div>
+          {(() => {
+            const cs = conn.sync?.clients?.stats;
+            if (!cs) return null;
+            const closed = Object.entries(cs.filials ?? {}).filter(([, v]) => v !== 'ok');
+            return (
+              <div className="text-xs text-[#6a6a65] space-y-1">
+                <p>
+                  Клиенты: заполнено карточек {n(cs.filled)}, создано по документам {n(cs.createdFromDocuments)} (филиалы, чьи карточки Smartup не отдаёт),
+                  привязано документов {n(cs.linkedDocuments)}.
+                </p>
+                {closed.length > 0 && (
+                  <p className="text-amber-700">
+                    Карточки не читаются: {closed.map(([name, why]) => `${name} — ${why}`).join('; ')}. Администратор Smartup может дать пользователю
+                    подключения доступ к этим филиалам и право «Экспорт» в справочнике юридических лиц.
+                  </p>
+                )}
+              </div>
+            );
+          })()}
         </div>
       )}
     </div>
