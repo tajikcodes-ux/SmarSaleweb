@@ -11,6 +11,7 @@ interface Connection {
   checkError?: string | null;
   limits?: { hasLimit: boolean; perDay: number | null; perRequest: number | null; daysBack: number | null; usedToday: number | null; leftToday: number | null } | null;
   ordersToday?: number | null;
+  syncRunning?: boolean;
   sync?: Record<string, { syncedAt: string | null; ok: boolean | null; error: string | null; stats: { read?: number; saved?: number; removed?: number; lines?: number; filled?: number; createdFromDocuments?: number; linkedDocuments?: number; filials?: Record<string, string>; pricesFrom?: string | null; stock?: Record<string, { changed: number; after: number } | string> } | null }>;
 }
 
@@ -30,22 +31,25 @@ export default function SmartupConnection() {
 
   const reload = () => api.get('/integrations/smartup/connection').then((res) => setConn(res.data));
 
-  // While a run goes on in the background, the state is read again every few seconds
+  // While a run goes on in the background, the state is read again every few seconds until the server says it ended
   useEffect(() => {
     if (!syncing) return;
     const started = Date.now();
     const timer = setInterval(() => {
       reload().catch(() => undefined);
       if (Date.now() - started > 10 * 60_000) setSyncing(false);
-    }, 5000);
+    }, 3000);
     return () => clearInterval(timer);
   }, [syncing]);
+  useEffect(() => {
+    if (conn?.syncRunning !== undefined) setSyncing(conn.syncRunning);
+  }, [conn]);
 
   const syncNow = async () => {
     setError('');
     try {
-      await api.post('/integrations/smartup/connection/sync');
-      setSyncing(true);
+      const res = await api.post('/integrations/smartup/connection/sync');
+      setConn((c) => (c ? { ...c, sync: res.data.sync ?? c.sync, syncRunning: true } : c));
     } catch (err: any) {
       setError(err.response?.data?.message || 'Не удалось запустить синхронизацию');
     }
