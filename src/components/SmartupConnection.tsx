@@ -12,10 +12,10 @@ interface Connection {
   limits?: { hasLimit: boolean; perDay: number | null; perRequest: number | null; daysBack: number | null; usedToday: number | null; leftToday: number | null } | null;
   ordersToday?: number | null;
   syncRunning?: boolean;
-  sync?: Record<string, { syncedAt: string | null; ok: boolean | null; error: string | null; stats: { read?: number; saved?: number; removed?: number; lines?: number; filled?: number; createdFromDocuments?: number; linkedDocuments?: number; filials?: Record<string, string>; pricesFrom?: string | null; stock?: Record<string, { changed: number; after: number } | string> } | null }>;
+  sync?: Record<string, { syncedAt: string | null; ok: boolean | null; error: string | null; stats: { read?: number; saved?: number; removed?: number; lines?: number; filled?: number; createdFromDocuments?: number; linkedDocuments?: number; total?: number; delta?: number; cleared?: number; filials?: Record<string, string>; pricesFrom?: string | null; stock?: Record<string, { changed: number; after: number } | string> } | null }>;
 }
 
-const ENTITY_LABELS: Record<string, string> = { orders: 'Заказы', returns: 'Возвраты', payments: 'Оплаты', clients: 'Клиенты', catalog: 'Товары, цены, остатки' };
+const ENTITY_LABELS: Record<string, string> = { orders: 'Заказы', returns: 'Возвраты', payments: 'Оплаты', clients: 'Клиенты', debts: 'Долги клиентов', catalog: 'Товары, цены, остатки' };
 
 /**
  * The company's connection to the Smartup API. The password is sent once and stored encrypted on the server; the page
@@ -169,7 +169,7 @@ export default function SmartupConnection() {
         <div className="space-y-2">
           <div className="flex items-center justify-between gap-3">
             <p className="text-xs text-[#6a6a65]">
-              Синхронизация идёт сама каждые 5 минут с 8:00 до 21:00. Заказы, возвраты и оплаты в архиве продаж — из API, со строками товаров. Раз в час — карточки клиентов (новые создаются, у имеющихся заполняются только пустые поля), товары, цены и остатки складов.
+              Синхронизация идёт сама каждые 5 минут с 8:00 до 21:00. Заказы, возвраты и оплаты в архиве продаж — из API, со строками товаров. Раз в час — карточки клиентов (включая чтение из HEAD по филиалам без экспорта), живые долги и авансы клиентов, товары, цены и остатки складов.
             </p>
             <button
               onClick={syncNow}
@@ -185,7 +185,7 @@ export default function SmartupConnection() {
                 <tr><th className="text-left p-2">Что</th><th className="text-left p-2">Последняя синхронизация</th><th className="text-right p-2">Прочитано</th><th className="text-right p-2">Сохранено</th><th className="text-right p-2">Убрано</th><th className="text-right p-2">Строк товаров</th></tr>
               </thead>
               <tbody className="divide-y divide-[#e3e3e8]/60">
-                {['orders', 'returns', 'payments', 'clients', 'catalog'].map((key) => {
+                {['orders', 'returns', 'payments', 'clients', 'debts', 'catalog'].map((key) => {
                   const st = conn.sync?.[key];
                   return (
                     <tr key={key}>
@@ -196,7 +196,7 @@ export default function SmartupConnection() {
                       <td className="p-2 text-right font-mono">{n(st?.stats?.read)}</td>
                       <td className="p-2 text-right font-mono">{n(st?.stats?.saved)}</td>
                       <td className="p-2 text-right font-mono">{n(st?.stats?.removed)}</td>
-                      <td className="p-2 text-right font-mono">{key === 'clients' || key === 'catalog' ? '—' : n(st?.stats?.lines)}</td>
+                      <td className="p-2 text-right font-mono">{key === 'clients' || key === 'catalog' || key === 'debts' ? '—' : n(st?.stats?.lines)}</td>
                     </tr>
                   );
                 })}
@@ -217,6 +217,24 @@ export default function SmartupConnection() {
                   <p className="text-amber-700">
                     Карточки не читаются: {closed.map(([name, why]) => `${name} — ${why}`).join('; ')}. Администратор Smartup может дать пользователю
                     подключения доступ к этим филиалам и право «Экспорт» в справочнике юридических лиц.
+                  </p>
+                )}
+              </div>
+            );
+          })()}
+          {(() => {
+            const ds = conn.sync?.debts?.stats;
+            if (!ds) return null;
+            const closed = Object.entries(ds.filials ?? {}).filter(([, v]) => v !== 'ok');
+            const open = Object.entries(ds.filials ?? {}).filter(([, v]) => v === 'ok').map(([name]) => name);
+            return (
+              <div className="text-xs text-[#6a6a65] space-y-1">
+                <p>
+                  Долги: синхронизированы по филиалам {open.length ? open.join(', ') : '—'} (обновлено {n(ds.saved)}, обнулено {n(ds.removed)}, общий баланс {n(ds.total)} TJS).
+                </p>
+                {closed.length > 0 && (
+                  <p className="text-amber-700">
+                    Долги не читаются: {closed.map(([name, why]) => `${name} — ${why}`).join('; ')}.
                   </p>
                 )}
               </div>

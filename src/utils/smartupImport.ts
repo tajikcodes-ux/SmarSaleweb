@@ -5,8 +5,11 @@ import api from '../services/api';
 export interface SmartupStatus {
   enabled: boolean;
   connected: boolean;
-  dataDate?: string;
+  dataDate?: string | null;
   appliedBy?: string | null;
+  apiConnected?: boolean;
+  apiSyncedAt?: string | null;
+  apiEntities?: Record<string, string | null>;
 }
 
 const NONE: SmartupStatus = { enabled: false, connected: false };
