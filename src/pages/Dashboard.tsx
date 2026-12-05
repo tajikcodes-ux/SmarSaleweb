@@ -273,7 +273,7 @@ export default function Dashboard() {
           {d && canSeeRevenue && (
             <div className="text-left">
               <div className="text-xs font-extrabold text-[#1d1d1f]">{money(d.sales)}</div>
-              <div className="text-[10px] text-[#86868b]">сегодня · {d.orders} зак. · оплат {money(d.payments)}</div>
+              <div className="text-[10px] text-[#86868b]">отгружено сегодня · {d.orders} зак. · оплат {money(d.payments)}</div>
             </div>
           )}
           <div className="flex items-center gap-2 border-l border-[#e3e3e8] pl-4">
@@ -499,13 +499,15 @@ export default function Dashboard() {
           ) : (
             <div className="space-y-2.5">
               {summary.stockRisks.map((item) => {
-                const urgent = item.daysLeft <= 5;
+                const empty = item.currentStock <= 0;
+                const urgent = empty || item.daysLeft <= 5;
+                const badge = empty ? 'Закончился' : item.daysLeft < 1 ? '< 1 дн.' : `Хватит на ${item.daysLeft} дн.`;
                 return (
                   <div key={item.productId} className="p-3 rounded-xl bg-[#f8f9fa] border border-[#e3e3e8] flex items-center justify-between gap-3">
                     <div className="min-w-0">
                       <div className="text-xs font-bold text-[#1d1d1f] truncate">{item.name}</div>
                       <div className="text-[10px] text-[#6a6a65] mt-0.5">
-                        Остаток: <strong className="font-mono">{item.currentStock} шт.</strong> · спрос ~{item.weeklyDemand} шт./нед.
+                        Остаток: <strong className="font-mono">{item.currentStock} шт.</strong> · расход ~{item.weeklyDemand} шт./нед.
                       </div>
                     </div>
                     <span
@@ -513,7 +515,7 @@ export default function Dashboard() {
                         urgent ? 'bg-rose-100 text-rose-700' : 'bg-amber-100 text-amber-800'
                       }`}
                     >
-                      {item.daysLeft <= 0 ? 'Закончился' : `Хватит на ${item.daysLeft} дн.`}
+                      {badge}
                     </span>
                   </div>
                 );
