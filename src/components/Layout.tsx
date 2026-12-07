@@ -179,6 +179,7 @@ export default function Layout({ children }: LayoutProps) {
       title: 'Аналитика',
       items: [
         { path: '/', label: 'Дашборд', icon: LayoutDashboard },
+        { path: '/plans', label: 'План и выполнение', icon: Target },
         { path: '/reports', label: 'Конструктор отчетов', icon: BarChart3 },
         { path: '/history', label: 'Архив продаж', icon: History },
         { path: '/ai-assistant', label: 'AI Ассистент', icon: Sparkles },
@@ -252,6 +253,7 @@ export default function Layout({ children }: LayoutProps) {
     const resourceMap: Record<string, string> = {
       '/': 'dashboard',
       '/reports': 'reports',
+      '/plans': 'reports',
       '/ai-assistant': 'ai',
       '/orders': 'orders',
       '/returns': 'returns',
@@ -302,7 +304,7 @@ export default function Layout({ children }: LayoutProps) {
           return true;
         }
         if (role === 'SUPERVISOR') {
-          return ['/', '/agents', '/map', '/route-planner', '/coverage', '/photo-reports', '/clients', '/orders', '/returns', '/payments', '/tasks', '/reports', '/ai-assistant'].includes(item.path);
+          return ['/', '/agents', '/map', '/route-planner', '/coverage', '/photo-reports', '/clients', '/orders', '/returns', '/payments', '/tasks', '/reports', '/plans', '/ai-assistant'].includes(item.path);
         }
         if (role === 'SALES_REP') {
           return ['/orders', '/clients', '/returns', '/payments', '/catalog', '/tasks', '/map', '/smm'].includes(item.path);
@@ -314,10 +316,10 @@ export default function Layout({ children }: LayoutProps) {
           return ['/warehouse', '/orders', '/map', '/payments'].includes(item.path);
         }
         if (role === 'FINANCIER') {
-          return ['/', '/orders', '/payments', '/salary', '/clients', '/reports'].includes(item.path);
+          return ['/', '/orders', '/payments', '/salary', '/clients', '/reports', '/plans'].includes(item.path);
         }
         if (role === 'AUDITOR') {
-          return ['/', '/orders', '/clients', '/catalog', '/warehouse', '/payments', '/salary', '/reports', '/audit-logs'].includes(item.path);
+          return ['/', '/orders', '/clients', '/catalog', '/warehouse', '/payments', '/salary', '/reports', '/plans', '/audit-logs'].includes(item.path);
         }
         if (role === 'MARKETER') {
           return ['/', '/promotions', '/catalog', '/smm', '/reports'].includes(item.path);

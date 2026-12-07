@@ -7,6 +7,7 @@ import { batteryText, isOnline, lastSeenText } from '../utils/agentPresence';
 import SmartupFreshness from '../components/SmartupFreshness';
 import SignalsPanel from '../components/SignalsPanel';
 import { BranchReturnsChart, DailySalesChart } from '../components/SalesCharts';
+import PlanSummary from '../components/PlanSummary';
 import {
   Users,
   ShoppingBag,
@@ -422,6 +423,8 @@ export default function Dashboard() {
       )}
 
       {/* Charts Row: Daily Dynamics & Branches */}
+      {canSeeRevenue && <PlanSummary />}
+
       {canSeeRevenue && summary && (summary.daily.length > 0 || summary.branches.length > 1) && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           <div className={`bg-white border border-[#e3e3e8] p-5 rounded-2xl shadow-sm ${summary.branches.length > 1 ? 'lg:col-span-7' : 'lg:col-span-12'}`}>

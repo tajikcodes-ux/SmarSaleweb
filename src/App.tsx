@@ -29,6 +29,7 @@ const CompanySettings = lazy(() => import('./pages/CompanySettings'));
 const SuperAdmin = lazy(() => import('./pages/SuperAdmin'));
 const ReportConstructor = lazy(() => import('./pages/ReportConstructor'));
 const LegacyHistory = lazy(() => import('./pages/LegacyHistory'));
+const Plans = lazy(() => import('./pages/Plans'));
 const Integrations = lazy(() => import('./pages/Integrations'));
 const PhotoReports = lazy(() => import('./pages/PhotoReports'));
 const RoutePlanner = lazy(() => import('./pages/RoutePlanner'));
@@ -332,6 +333,14 @@ export default function App() {
             element={
               <ProtectedRoute resource="reports">
                 <ReportConstructor />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/plans"
+            element={
+              <ProtectedRoute resource="reports">
+                <Plans />
               </ProtectedRoute>
             }
           />

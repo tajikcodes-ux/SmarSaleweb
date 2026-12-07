@@ -71,6 +71,7 @@ const PERMISSION_STRUCTURE: CategoryDef[] = [
           { action: 'read', label: 'Просмотр отчетов' },
           { action: 'create', label: 'Создание отчетов' },
           { action: 'export', label: 'Экспорт в Excel/PDF' },
+          { action: 'plan', label: 'Планы продаж: ставить и загружать' },
         ],
       },
       {
