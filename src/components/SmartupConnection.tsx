@@ -147,23 +147,37 @@ export default function SmartupConnection() {
 
       {error && <p className="text-xs text-rose-600">{error}</p>}
 
-      {conn.connected && conn.checkedAt && (
-        <div className={`p-3 rounded-xl border text-xs flex flex-col gap-1 ${conn.checkOk ? 'bg-emerald-50 border-emerald-100 text-emerald-800' : 'bg-rose-50 border-rose-100 text-rose-800'}`}>
-          <p className="flex items-center gap-1.5 font-bold">
-            {conn.checkOk ? <CheckCircle2 className="w-4 h-4" /> : <XCircle className="w-4 h-4" />}
-            {conn.checkOk ? 'Подключение работает' : `Не подключилось: ${conn.checkError}`}
-            <span className="font-normal opacity-70">· проверено {new Date(conn.checkedAt).toLocaleString('ru-RU')}</span>
-          </p>
-          {conn.checkOk && conn.ordersToday !== undefined && conn.ordersToday !== null && <p>Заказов в Smartup за сегодня: {n(conn.ordersToday)}</p>}
-          {conn.checkOk && conn.limits?.hasLimit && (
-            <p>
-              Лимит Smartup на этот запрос: {n(conn.limits.perDay)} в сутки (сегодня осталось {n(conn.limits.leftToday)}), до {n(conn.limits.perRequest)} строк
-              за раз, глубина {n(conn.limits.daysBack)} дн.
+      {conn.connected && conn.checkedAt && (() => {
+        // What the sync last brought counts more than when someone pressed «Проверить»
+        const good = Object.values(conn.sync ?? {}).filter((st) => st.ok && st.syncedAt).map((st) => st.syncedAt!).sort();
+        const lastData = good[good.length - 1];
+        const limits = ((conn.sync?.orders?.stats as any)?.limits ?? conn.limits) as Connection['limits'];
+        const tone = conn.checkOk === false ? 'bg-rose-50 border-rose-100 text-rose-800' : conn.checkError ? 'bg-amber-50 border-amber-200 text-amber-800' : 'bg-emerald-50 border-emerald-100 text-emerald-800';
+        const fmt = (iso: string) => new Date(iso).toLocaleString('ru-RU');
+        return (
+          <div className={`p-3 rounded-xl border text-xs flex flex-col gap-1 ${tone}`}>
+            <p className="flex flex-wrap items-center gap-1.5 font-bold">
+              {conn.checkOk === false ? <XCircle className="w-4 h-4" /> : <CheckCircle2 className="w-4 h-4" />}
+              {conn.checkOk === false ? `Не подключено: ${conn.checkError}` : 'Подключение работает'}
+              <span className="font-normal opacity-70">
+                {lastData ? `· данные получены ${fmt(lastData)} ` : ''}· проверено {fmt(conn.checkedAt!)}
+              </span>
             </p>
-          )}
-          {conn.checkOk && conn.limits && !conn.limits.hasLimit && <p>Лимитов запросов для компании не задано.</p>}
-        </div>
-      )}
+            {conn.checkOk !== false && conn.checkError && (
+              <p>Последняя проверка не прошла: {conn.checkError}. Синхронизация не остановлена и повторяется сама.</p>
+            )}
+            {conn.checkOk === false && <p>Синхронизация остановлена: введите верный пароль и нажмите «Сохранить и проверить».</p>}
+            {conn.checkOk && !conn.checkError && conn.ordersToday !== undefined && conn.ordersToday !== null && <p>Заказов в Smartup за сегодня: {n(conn.ordersToday)}</p>}
+            {conn.checkOk && limits?.hasLimit && (
+              <p>
+                Лимит Smartup на запрос заказов: {n(limits.perDay)} в сутки (сегодня осталось {n(limits.leftToday)}), до {n(limits.perRequest)} строк
+                за раз, глубина {n(limits.daysBack)} дн.
+              </p>
+            )}
+            {conn.checkOk && limits && !limits.hasLimit && <p>Лимитов запросов для компании не задано.</p>}
+          </div>
+        );
+      })()}
 
       {conn.connected && conn.checkOk && (
         <div className="space-y-2">
