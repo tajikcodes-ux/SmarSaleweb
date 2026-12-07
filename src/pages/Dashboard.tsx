@@ -50,6 +50,7 @@ interface DashboardSummary {
   previousMonth: PeriodMetrics & { from: string; to: string };
   daily: Array<{ day: number; sales: number; previous: number; partial?: boolean }>;
   coverage?: { stale: boolean; through: string; gaps: Array<{ entity: string; since: string | null; error: string | null }> };
+  field?: { visits: number; agents: number; planned: number; short: number; pendingOrders: number; pendingAmount: number; stuckOrders: number };
   branches: Array<{ branch: string; sales: number; returns: number; payments: number }>;
   topAgents: Array<{ name: string; sales: number; orders: number; activeClients: number }>;
   topProducts: Array<{ productId: string | null; name: string; quantity: number; revenue: number }>;
@@ -297,6 +298,17 @@ export default function Dashboard() {
               <div className="text-[10px] text-[#86868b]">{weather.desc}</div>
             </div>
           </div>
+          {summary?.field && (summary.field.visits > 0 || summary.field.pendingOrders > 0) && (
+            <div className="border-l border-[#e3e3e8] pl-4 text-left" title={`Из Smartup: визитов сегодня ${summary.field.visits} (плановых ${summary.field.planned}, короче минуты ${summary.field.short}); заказов ждут отгрузки ${summary.field.pendingOrders}, из них больше суток ${summary.field.stuckOrders}`}>
+              <div className="text-xs font-extrabold text-[#1d1d1f]">
+                {summary.field.visits} виз. · {summary.field.agents} агент.
+              </div>
+              <div className={`text-[10px] ${summary.field.stuckOrders ? 'text-rose-600 font-bold' : 'text-[#86868b]'}`}>
+                ждут отгрузки {summary.field.pendingOrders}
+                {summary.field.stuckOrders ? ` · больше суток ${summary.field.stuckOrders}` : ''}
+              </div>
+            </div>
+          )}
           {agents.length > 0 && (
             <div className="border-l border-[#e3e3e8] pl-4 text-left">
               <div className="text-xs font-extrabold text-emerald-700">{onlineAgentsCount} / {agents.length}</div>

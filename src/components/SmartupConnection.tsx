@@ -15,7 +15,7 @@ interface Connection {
   sync?: Record<string, { syncedAt: string | null; ok: boolean | null; error: string | null; stats: { read?: number; saved?: number; removed?: number; lines?: number; filled?: number; createdFromDocuments?: number; linkedDocuments?: number; total?: number; delta?: number; cleared?: number; filials?: Record<string, string>; pricesFrom?: string | null; stock?: Record<string, { changed: number; after: number } | string> } | null }>;
 }
 
-const ENTITY_LABELS: Record<string, string> = { orders: 'Заказы', returns: 'Возвраты', payments: 'Оплаты', clients: 'Клиенты', debts: 'Долги клиентов', catalog: 'Товары, цены, остатки' };
+const ENTITY_LABELS: Record<string, string> = { orders: 'Заказы', returns: 'Возвраты', payments: 'Оплаты', clients: 'Клиенты', debts: 'Долги клиентов', catalog: 'Товары, цены, остатки', visits: 'Визиты агентов' };
 
 /**
  * The company's connection to the Smartup API. The password is sent once and stored encrypted on the server; the page
@@ -169,7 +169,7 @@ export default function SmartupConnection() {
         <div className="space-y-2">
           <div className="flex items-center justify-between gap-3">
             <p className="text-xs text-[#6a6a65]">
-              Синхронизация идёт сама каждые 5 минут с 8:00 до 21:00. Заказы, возвраты и оплаты в архиве продаж — из API, со строками товаров. Раз в час — карточки клиентов (включая чтение из HEAD по филиалам без экспорта), живые долги и авансы клиентов, товары, цены и остатки складов.
+              Синхронизация идёт сама каждые 5 минут с 8:00 до 21:00. Заказы (и отгруженные, и ещё ждущие склада), возвраты и оплаты — из API, со строками товаров. Визиты агентов — раз в 15 минут. Раз в час — карточки клиентов (включая чтение из HEAD по филиалам без экспорта), живые долги и авансы клиентов, товары, цены и остатки складов.
             </p>
             <button
               onClick={syncNow}
@@ -185,7 +185,7 @@ export default function SmartupConnection() {
                 <tr><th className="text-left p-2">Что</th><th className="text-left p-2">Последняя синхронизация</th><th className="text-right p-2">Прочитано</th><th className="text-right p-2">Сохранено</th><th className="text-right p-2">Убрано</th><th className="text-right p-2">Строк товаров</th></tr>
               </thead>
               <tbody className="divide-y divide-[#e3e3e8]/60">
-                {['orders', 'returns', 'payments', 'clients', 'debts', 'catalog'].map((key) => {
+                {['orders', 'returns', 'payments', 'clients', 'debts', 'catalog', 'visits'].map((key) => {
                   const st = conn.sync?.[key];
                   return (
                     <tr key={key}>
@@ -196,7 +196,7 @@ export default function SmartupConnection() {
                       <td className="p-2 text-right font-mono">{n(st?.stats?.read)}</td>
                       <td className="p-2 text-right font-mono">{n(st?.stats?.saved)}</td>
                       <td className="p-2 text-right font-mono">{n(st?.stats?.removed)}</td>
-                      <td className="p-2 text-right font-mono">{key === 'clients' || key === 'catalog' || key === 'debts' ? '—' : n(st?.stats?.lines)}</td>
+                      <td className="p-2 text-right font-mono">{['clients', 'catalog', 'debts', 'visits'].includes(key) ? '—' : n(st?.stats?.lines)}</td>
                     </tr>
                   );
                 })}
