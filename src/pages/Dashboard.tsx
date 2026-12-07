@@ -48,7 +48,8 @@ interface DashboardSummary {
   yesterday: PeriodMetrics;
   month: PeriodMetrics & { from: string; to: string };
   previousMonth: PeriodMetrics & { from: string; to: string };
-  daily: Array<{ day: number; sales: number; previous: number }>;
+  daily: Array<{ day: number; sales: number; previous: number; partial?: boolean }>;
+  coverage?: { stale: boolean; through: string; gaps: Array<{ entity: string; since: string | null; error: string | null }> };
   branches: Array<{ branch: string; sales: number; returns: number; payments: number }>;
   topAgents: Array<{ name: string; sales: number; orders: number; activeClients: number }>;
   topProducts: Array<{ productId: string | null; name: string; quantity: number; revenue: number }>;
@@ -272,8 +273,19 @@ export default function Dashboard() {
         <div className="flex flex-wrap items-center gap-5">
           {d && canSeeRevenue && (
             <div className="text-left">
-              <div className="text-xs font-extrabold text-[#1d1d1f]">{money(d.sales)}</div>
-              <div className="text-[10px] text-[#86868b]">отгружено сегодня · {d.orders} зак. · оплат {money(d.payments)}</div>
+              {summary?.coverage?.stale ? (
+                <>
+                  <div className="text-xs font-extrabold text-rose-700">нет свежих заказов</div>
+                  <div className="text-[10px] text-[#86868b]">
+                    из Smartup с {new Date(summary.coverage.through).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })} · оплат сегодня {money(d.payments)}
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="text-xs font-extrabold text-[#1d1d1f]">{money(d.sales)}</div>
+                  <div className="text-[10px] text-[#86868b]">отгружено сегодня · {d.orders} зак. · оплат {money(d.payments)}</div>
+                </>
+              )}
             </div>
           )}
           <div className="flex items-center gap-2 border-l border-[#e3e3e8] pl-4">

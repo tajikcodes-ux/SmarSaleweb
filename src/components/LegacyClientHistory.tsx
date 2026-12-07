@@ -4,7 +4,7 @@ import { History, X } from 'lucide-react';
 
 interface Props { clientId: string; clientName: string; systemName: string; onClose: () => void }
 
-const KIND_LABELS: Record<string, string> = { order: 'Заказ', return: 'Возврат', payment: 'Оплата', transfer: 'Переброска', adjustment: 'Скидка, списание' };
+const KIND_LABELS: Record<string, string> = { order: 'Заказ', return: 'Возврат', payment: 'Оплата', transfer: 'Переброска', adjustment: 'Скидка, списание', rebook_order: 'Перенос долга (сюда)', rebook_return: 'Перенос долга (отсюда)' };
 const money = (v: number) => v.toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 /** A client's history in the company's previous system, read only */
@@ -76,7 +76,7 @@ export default function LegacyClientHistory({ clientId, clientName, systemName, 
                     {data.documents.map((d: any) => (
                       <tr key={d.id}>
                         <td className="p-2 text-[#86868b] font-mono whitespace-nowrap">{new Date(d.occurredAt).toLocaleDateString('ru-RU')}</td>
-                        <td className="p-2" title={d.kind === 'adjustment' ? d.paymentType ?? '' : undefined}>{KIND_LABELS[d.kind] ?? d.kind}</td>
+                        <td className="p-2" title={d.kind === 'adjustment' ? d.paymentType ?? '' : d.kind.startsWith('rebook_') ? 'Долг перенесён между филиалами при переоформлении клиента: не продажа и не возврат' : undefined}>{KIND_LABELS[d.kind] ?? d.kind}</td>
                         <td className="p-2 text-[#86868b]">{d.agentName || ''}</td>
                         <td className={`p-2 text-right font-mono ${d.kind === 'payment' ? 'text-emerald-700' : d.kind === 'return' ? 'text-rose-600' : d.kind === 'adjustment' ? 'text-amber-700' : ''}`}>
                           {money(d.amount)}

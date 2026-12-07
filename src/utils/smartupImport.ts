@@ -10,6 +10,8 @@ export interface SmartupStatus {
   apiConnected?: boolean;
   apiSyncedAt?: string | null;
   apiEntities?: Record<string, string | null>;
+  /** kinds of documents that stopped coming from the API: since when they are complete, and why */
+  apiGaps?: Array<{ entity: string; since: string | null; error: string | null }>;
 }
 
 const NONE: SmartupStatus = { enabled: false, connected: false };
