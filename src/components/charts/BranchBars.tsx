@@ -56,7 +56,7 @@ export default function BranchBars({ data, onPick }: { data: BranchRow[]; onPick
                   {compact(d.sales)}
                   <span className={`ml-2 ${j.tone} ${j.mark ? 'font-bold' : ''}`}>
                     {j.mark && <span className={`inline-block w-1.5 h-1.5 rounded-full mr-1 align-middle ${j.mark}`} />}
-                    {d.sales > 0 ? `возвр. ${j.share.toFixed(1)}%` : d.returns > 0 ? `только возвраты ${compact(d.returns)}` : '—'}
+                    {d.sales > 0 && d.returns <= d.sales ? `возвр. ${j.share.toFixed(1)}%` : d.returns > 0 ? `возвратов ${compact(d.returns)} — больше продаж` : '—'}
                   </span>
                 </span>
               </div>

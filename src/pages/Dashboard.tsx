@@ -26,7 +26,6 @@ import {
   Package,
   Trophy,
   Send,
-  Target,
   BarChart3,
   Layers,
 } from 'lucide-react';
@@ -79,8 +78,6 @@ const EMPTY_DEBT: DebtAging = {
 
 const money = (v: number) => `${Math.round(v).toLocaleString('ru-RU')} TJS`;
 const ruShort = (iso?: string) => (iso ? iso.split('-').reverse().slice(0, 2).join('.') : '');
-const localDay = (value: Date) =>
-  `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, '0')}-${String(value.getDate()).padStart(2, '0')}`;
 
 function DeltaBadge({ now, before, lowerIsBetter = false }: { now: number; before: number; lowerIsBetter?: boolean }) {
   if (!before) return <span className="text-[10px] text-[#86868b]">—</span>;
@@ -127,7 +124,6 @@ export default function Dashboard() {
   const [debtAging, setDebtAging] = useState<DebtAging>(EMPTY_DEBT);
   const [rawGps, setRawGps] = useState<any[]>([]);
   const [photoReports, setPhotoReports] = useState<any[]>([]);
-  const [monthlyTargets, setMonthlyTargets] = useState<any[]>([]);
   const [allAgents, setAllAgents] = useState(false);
   const [weather, setWeather] = useState({ temp: '—', desc: 'Худжанд' });
 
@@ -158,25 +154,17 @@ export default function Dashboard() {
     };
   }, [selectedBranchId, selectedBrandId, selectedZone, period.from, period.to]);
 
-  // Lightweight operational feeds (GPS, photo reports, sales targets, weather)
+  // Lightweight operational feeds (GPS, photo reports, weather); the plan is the plan block's own
   useEffect(() => {
     let alive = true;
-    const targetMonth = localDay(new Date()).slice(0, 7);
 
     Promise.all([
       api.get('/gps/live').catch(() => ({ data: [] })),
       api.get('/routes/photo-reports').catch(() => ({ data: [] })),
-      api.get('/salary/targets', { params: { month: targetMonth } }).catch(() => ({ data: [] })),
-    ]).then(([gpsRes, photoRes, targetsRes]) => {
+    ]).then(([gpsRes, photoRes]) => {
       if (!alive) return;
       setRawGps(Array.isArray(gpsRes.data) ? gpsRes.data : []);
       setPhotoReports(Array.isArray(photoRes.data) ? photoRes.data : []);
-      const items = Array.isArray(targetsRes.data)
-        ? targetsRes.data
-        : Array.isArray(targetsRes.data?.items)
-        ? targetsRes.data.items
-        : [];
-      setMonthlyTargets(items);
     });
 
     fetch('https://api.open-meteo.com/v1/forecast?latitude=40.28&longitude=69.62&current_weather=true')
@@ -664,38 +652,8 @@ export default function Dashboard() {
         </div>
       )}
 
-      {/* Monthly Sales Targets (if configured) */}
-      {monthlyTargets.length > 0 && canSeeRevenue && (
-        <div className="bg-white border border-[#e3e3e8] p-5 rounded-2xl shadow-sm space-y-3">
-          <div className="flex items-center justify-between">
-            <h3 className="text-sm font-bold text-[#1d1d1f] flex items-center gap-2">
-              <Target className="w-4 h-4 text-[#0b57d0]" /> Планы продаж на месяц
-            </h3>
-            <Link to="/salary" className="text-xs font-semibold text-[#0b57d0] hover:underline">Подробнее →</Link>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            {monthlyTargets.slice(0, 4).map((t: any, idx: number) => {
-              const target = Number(t.targetAmount || 0);
-              const actual = Number(t.actualAmount || 0);
-              const pct = target > 0 ? Math.min(100, Math.round((actual / target) * 100)) : 0;
-              return (
-                <div key={t.id || idx} className="p-3 rounded-xl bg-[#f8f9fa] border border-[#e3e3e8] text-xs space-y-1.5">
-                  <div className="font-bold text-[#1d1d1f] truncate">{t.salesRep?.firstName || t.name || 'План'}</div>
-                  <div className="flex justify-between text-[11px] font-mono">
-                    <span>{money(actual)}</span>
-                    <span className="text-[#86868b]">{pct}%</span>
-                  </div>
-                  <div className="h-1.5 bg-slate-200 rounded-full overflow-hidden">
-                    <div className="h-full bg-[#0b57d0] rounded-full" style={{ width: `${pct}%` }} />
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
-      {/* Field Operations: Live GPS Agents, Photo Reports & Telegram Assistant */}
+      {/* Field Operations: Live GPS Agents, Photo Reports & Telegram Assistant — once the mobile app is in use */}
+      {(agents.length > 0 || photoReports.length > 0) && (
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         <div className="bg-white border border-[#e3e3e8] p-5 rounded-2xl shadow-sm lg:col-span-8">
           <div className="flex items-center justify-between mb-4">
@@ -776,6 +734,7 @@ export default function Dashboard() {
           </div>
         </div>
       </div>
+      )}
     </div>
   );
 }

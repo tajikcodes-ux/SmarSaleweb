@@ -31,10 +31,19 @@ export default function PlanSummary({ month = currentMonth() }: { month?: string
   const expected = r.days.total ? (r.days.done / r.days.total) * 100 : 0;
   const color = (p: number | null) => (p === null ? 'bg-[#c4c7c5]' : p >= expected * 0.95 ? 'bg-emerald-500' : p >= expected * 0.8 ? 'bg-amber-400' : 'bg-rose-500');
   const text = (p: number | null) => (p === null ? 'text-[#6a6a65]' : p >= expected * 0.95 ? 'text-emerald-700' : p >= expected * 0.8 ? 'text-amber-700' : 'text-rose-700');
-  const behind = r.directions
-    .flatMap((d) => d.supervisors.flatMap((s) => s.people))
-    .filter((p) => p.plan > 0 && p.percent !== null)
-    .sort((a, b) => (a.percent ?? 0) - (b.percent ?? 0))
+  // A person planned in two directions is one person: their plan and fact added up
+  const people = new Map<string, { name: string; plan: number; fact: number; perDay: number }>();
+  for (const p of r.directions.flatMap((d) => d.supervisors.flatMap((s) => s.people))) {
+    const x = people.get(p.name) ?? { name: p.name, plan: 0, fact: 0, perDay: 0 };
+    x.plan += p.plan;
+    x.fact += p.fact;
+    x.perDay += p.perDay;
+    people.set(p.name, x);
+  }
+  const behind = [...people.values()]
+    .filter((p) => p.plan > 0)
+    .map((p) => ({ ...p, percent: (p.fact / p.plan) * 100 }))
+    .sort((a, b) => a.percent - b.percent)
     .slice(0, 5);
 
   return (
@@ -114,7 +123,7 @@ export default function PlanSummary({ month = currentMonth() }: { month?: string
             {behind.map((p) => (
               <div key={p.name} className="flex justify-between gap-2 text-[11px]">
                 <span className="truncate text-[#1d1d1f]">{p.name}</span>
-                <span className="font-mono whitespace-nowrap"><b className={text(p.percent)}>{p.percent?.toFixed(0)}%</b> · нужно {money(p.perDay)}/день</span>
+                <span className="font-mono whitespace-nowrap"><b className={text(p.percent)}>{p.fact < 0 ? 'возвратов больше' : `${Math.max(0, p.percent).toFixed(0)}%`}</b> · нужно {money(p.perDay)}/день</span>
               </div>
             ))}
           </div>

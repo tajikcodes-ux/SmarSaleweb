@@ -8,6 +8,7 @@ interface Signal { key: string; level: 'critical' | 'warning'; title: string; de
 /** What a manager should look at today; nothing when all is calm */
 export default function SignalsPanel() {
   const [signals, setSignals] = useState<Signal[] | null>(null);
+  const [all, setAll] = useState(false);
   useEffect(() => {
     api.get('/signals').then((res) => setSignals(res.data)).catch(() => setSignals(null));
   }, []);
@@ -18,7 +19,7 @@ export default function SignalsPanel() {
         <BellRing className="w-4 h-4 text-rose-600" /> Требует внимания
       </h3>
       <ul className="space-y-2">
-        {signals.map((s) => (
+        {(all ? signals : signals.slice(0, 3)).map((s) => (
           <li key={s.key}>
             <Link
               to={s.link}
@@ -36,6 +37,11 @@ export default function SignalsPanel() {
           </li>
         ))}
       </ul>
+      {signals.length > 3 && (
+        <button onClick={() => setAll((a) => !a)} className="text-xs font-bold text-[#0b57d0] hover:underline">
+          {all ? 'Свернуть' : `Ещё ${signals.length - 3}: ${signals.slice(3).filter((s) => s.level === 'critical').length ? 'есть важные' : 'предупреждения'}`}
+        </button>
+      )}
     </div>
   );
 }
