@@ -23,7 +23,8 @@ export interface DebtOverview {
 
 /** The age bands from fresh to past the limit: green to red, the last one the one to bring down */
 export const BAND_COLORS = ['bg-emerald-500', 'bg-amber-400', 'bg-orange-500', 'bg-rose-600'];
-export const bandLabel = (b: { from: number; to: number | null }) => (b.to === null ? `${b.from - 1}+ дн.` : `${b.from}–${b.to} дн.`);
+/** Days overdue, counted from the due date: the first band holds what is not due yet too */
+export const bandLabel = (b: { from: number; to: number | null }) => (b.to === null ? `${b.from - 1}+ дн.` : b.from === 0 ? `до ${b.to} дн.` : `${b.from}–${b.to} дн.`);
 
 /**
  * Receivables on the dashboard, at a glance: how much is past the company's limit on a debt's age (the number to
@@ -65,7 +66,7 @@ export default function DebtSummary({ data, branchId, sectorId }: { data?: DebtO
         <>
           <div className="flex flex-wrap items-end gap-x-6 gap-y-2">
             <div>
-              <div className="text-[10px] font-bold uppercase tracking-wider text-[#86868b]">Старше {d.limit} дней — цель снизить</div>
+              <div className="text-[10px] font-bold uppercase tracking-wider text-[#86868b]">Просрочено больше {d.limit} дней — цель снизить</div>
               <div className="flex items-baseline gap-2 mt-0.5">
                 <span className="text-2xl font-extrabold text-rose-700">{compact(d.overLimit)}</span>
                 <span className="text-xs text-[#6a6a65]">{d.overLimitShare}% долга · {d.overLimitDebtors} клиентов</span>
@@ -112,7 +113,7 @@ export default function DebtSummary({ data, branchId, sectorId }: { data?: DebtO
 
           {d.byAgent.length > 0 && (
             <div className="pt-3 border-t border-[#e3e3e8]/60">
-              <p className="text-[10px] font-bold uppercase tracking-wider text-[#86868b] mb-1.5">У кого больше всего долга старше {d.limit} дней</p>
+              <p className="text-[10px] font-bold uppercase tracking-wider text-[#86868b] mb-1.5">У кого больше всего просрочки больше {d.limit} дней</p>
               <div className="space-y-1.5">
                 {d.byAgent.slice(0, 3).map((a) => (
                   <button

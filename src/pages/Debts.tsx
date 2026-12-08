@@ -17,13 +17,14 @@ interface Debtor {
   debt: number;
   overLimit: number;
   ageDays: number;
+  overdueDays: number;
   lastPaymentAt: string | null;
   lastPaymentAmount: number | null;
   lastOrderAt: string | null;
   dormant: boolean;
   risk: number;
 }
-type Sort = 'risk' | 'overLimit' | 'debt' | 'age';
+type Sort = 'risk' | 'overLimit' | 'debt' | 'overdue';
 
 const money = (v: number) => Math.round(v).toLocaleString('ru-RU');
 const daysAgo = (iso: string | null) => (iso ? Math.max(0, Math.floor((Date.now() - Date.parse(iso)) / 86_400_000)) : null);
@@ -83,7 +84,7 @@ export default function Debts() {
     if (!data) return [];
     const q = query.trim().toLowerCase();
     const list = data.clients.filter((c) => (!onlyOver || c.overLimit > 0) && (!onlyDormant || c.dormant) && (!q || `${c.name} ${c.agent ?? ''} ${c.phone ?? ''}`.toLowerCase().includes(q)));
-    const key: Record<Sort, (c: Debtor) => number> = { risk: (c) => c.risk, overLimit: (c) => c.overLimit, debt: (c) => c.debt, age: (c) => c.ageDays };
+    const key: Record<Sort, (c: Debtor) => number> = { risk: (c) => c.risk, overLimit: (c) => c.overLimit, debt: (c) => c.debt, overdue: (c) => c.overdueDays };
     return [...list].sort((a, b) => key[sort](b) - key[sort](a));
   }, [data, query, sort, onlyOver, onlyDormant]);
 
@@ -104,8 +105,8 @@ export default function Debts() {
         <div>
           <h1 className="text-xl font-extrabold text-[#1d1d1f] flex items-center gap-2"><Wallet className="w-5 h-5 text-[#0b57d0]" /> Дебиторка</h1>
           <p className="text-xs text-[#86868b] mt-1 max-w-2xl">
-            Долг считается по возрасту его самой старой неоплаченной части. Цель компании — не держать долг старше {data?.companyLimit ?? '…'} дней
-            (меняется в «Настройках компании»). Здесь можно посмотреть и по другому сроку.
+            Долг — как в Smartup, по каждому неоплаченному заказу. Просрочка считается от срока оплаты заказа (для заказов без отсрочки — от дня заказа).
+            Цель компании — не допускать просрочки больше {data?.companyLimit ?? '…'} дней (меняется в «Настройках компании»). Здесь можно посмотреть и по другому сроку.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -117,7 +118,7 @@ export default function Debts() {
             }}
             className="flex items-center gap-2 text-xs"
           >
-            <span className="text-[#6a6a65]">Старше</span>
+            <span className="text-[#6a6a65]">Просрочка больше</span>
             <input value={limitInput} onChange={(e) => setLimitInput(e.target.value.replace(/\D/g, ''))} className="w-14 bg-[#f8f9fa] border border-[#e3e3e8] rounded-lg p-1.5 text-center font-bold" inputMode="numeric" />
             <span className="text-[#6a6a65]">дней</span>
             <button className="px-3 py-1.5 bg-[#0b57d0] text-white rounded-lg font-bold">Показать</button>
@@ -149,10 +150,10 @@ export default function Debts() {
 
           <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
             {[
-              [`Старше ${data.limit} дней`, compact(data.overLimit), `${data.overLimitShare}% долга · ${data.overLimitDebtors} кл.`, 'text-rose-700'],
-              ['За неделю', data.overLimitChange === null ? '—' : `${data.overLimitChange > 0 ? '+' : ''}${compact(data.overLimitChange)}`, data.overLimitChange === null ? 'появится через неделю' : 'долг старше срока', data.overLimitChange && data.overLimitChange > 0 ? 'text-rose-700' : 'text-emerald-700'],
+              [`Просрочено > ${data.limit} дней`, compact(data.overLimit), `${data.overLimitShare}% долга · ${data.overLimitDebtors} кл.`, 'text-rose-700'],
+              ['За неделю', data.overLimitChange === null ? '—' : `${data.overLimitChange > 0 ? '+' : ''}${compact(data.overLimitChange)}`, data.overLimitChange === null ? 'появится через неделю' : 'просрочка больше срока', data.overLimitChange && data.overLimitChange > 0 ? 'text-rose-700' : 'text-emerald-700'],
               ['Весь долг', compact(data.total), `${data.debtors.toLocaleString('ru-RU')} клиентов`, 'text-[#1d1d1f]'],
-              ['Средний возраст', `${data.averageAgeDays} дн.`, 'по сумме долга', 'text-[#1d1d1f]'],
+              ['Средняя просрочка', `${data.averageAgeDays} дн.`, 'по сумме долга', 'text-[#1d1d1f]'],
               ['Долг в днях продаж', data.salesDays === null ? '—' : `${data.salesDays} дн.`, 'весь долг / продажи в день за 30 дн.', 'text-[#1d1d1f]'],
             ].map(([label, value, sub, tone]) => (
               <div key={label} className="bg-white border border-[#e3e3e8] p-4 rounded-2xl shadow-sm">
@@ -179,8 +180,8 @@ export default function Debts() {
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
             {[
-              { title: `Агенты: долг старше ${data.limit} дней`, rows: data.byAgent.map((a) => ({ key: a.agent, name: a.agent, amount: a.amount, clients: a.clients, onClick: a.agentId ? () => setParam('agentId', a.agentId) : undefined })) },
-              { title: `Филиалы: долг старше ${data.limit} дней`, rows: data.byBranch.filter((b) => b.amount > 0).map((b) => ({ key: b.branch, name: `${b.branch} · из ${compact(b.total)}`, amount: b.amount, clients: b.clients, onClick: undefined })) },
+              { title: `Агенты: просрочка больше ${data.limit} дней`, rows: data.byAgent.map((a) => ({ key: a.agent, name: a.agent, amount: a.amount, clients: a.clients, onClick: a.agentId ? () => setParam('agentId', a.agentId) : undefined })) },
+              { title: `Филиалы: просрочка больше ${data.limit} дней`, rows: data.byBranch.filter((b) => b.amount > 0).map((b) => ({ key: b.branch, name: `${b.branch} · из ${compact(b.total)}`, amount: b.amount, clients: b.clients, onClick: undefined })) },
             ].map((block) => {
               const max = Math.max(1, ...block.rows.map((r) => r.amount));
               return (
@@ -208,13 +209,13 @@ export default function Debts() {
                 <Search className="w-4 h-4 text-[#86868b] absolute left-2.5 top-2" />
                 <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Клиент, агент, телефон" className="w-full bg-[#f8f9fa] border border-[#e3e3e8] rounded-xl pl-8 p-1.5 text-xs" />
               </div>
-              <label className="flex items-center gap-1.5 text-xs"><input type="checkbox" checked={onlyOver} onChange={(e) => setOnlyOver(e.target.checked)} />Только старше {data.limit} дней</label>
+              <label className="flex items-center gap-1.5 text-xs"><input type="checkbox" checked={onlyOver} onChange={(e) => setOnlyOver(e.target.checked)} />Только с просрочкой больше {data.limit} дней</label>
               <label className="flex items-center gap-1.5 text-xs"><input type="checkbox" checked={onlyDormant} onChange={(e) => setOnlyDormant(e.target.checked)} />Не платят и не берут товар</label>
               <select value={sort} onChange={(e) => setSort(e.target.value as Sort)} className="bg-[#f8f9fa] border border-[#e3e3e8] rounded-xl p-1.5 text-xs">
                 <option value="risk">Сначала самые рискованные</option>
-                <option value="overLimit">По долгу старше срока</option>
+                <option value="overLimit">По просроченной сумме</option>
                 <option value="debt">По всему долгу</option>
-                <option value="age">По возрасту долга</option>
+                <option value="overdue">По дням просрочки</option>
               </select>
               <span className="text-xs text-[#86868b]">{rows.length.toLocaleString('ru-RU')} клиентов</span>
             </div>
@@ -225,8 +226,8 @@ export default function Debts() {
                     <th className="text-left p-2 pl-4">Клиент</th>
                     <th className="text-left p-2">Агент</th>
                     <th className="text-right p-2">Долг</th>
-                    <th className="text-right p-2">Старше {data.limit} дн.</th>
-                    <th className="text-right p-2">Возраст</th>
+                    <th className="text-right p-2">Просрочено &gt; {data.limit} дн.</th>
+                    <th className="text-right p-2" title="Дней с момента, когда самая старая неоплаченная часть должна была быть оплачена">Просрочка</th>
                     <th className="text-left p-2">Последняя оплата</th>
                     <th className="text-left p-2 pr-4">Последняя покупка</th>
                   </tr>
@@ -244,7 +245,9 @@ export default function Debts() {
                       <td className="p-2 text-[#6a6a65]">{c.agent ?? '—'}</td>
                       <td className="p-2 text-right font-mono">{money(c.debt)}</td>
                       <td className={`p-2 text-right font-mono ${c.overLimit > 0 ? 'text-rose-700 font-bold' : 'text-[#86868b]'}`}>{c.overLimit > 0 ? money(c.overLimit) : '—'}</td>
-                      <td className={`p-2 text-right ${c.ageDays > data.limit ? 'text-rose-700 font-bold' : ''}`}>{c.ageDays} дн.</td>
+                      <td className={`p-2 text-right ${c.overdueDays > data.limit ? 'text-rose-700 font-bold' : ''}`} title={c.ageDays !== c.overdueDays ? `Заказ сделан ${c.ageDays} дн. назад, отсрочка оплаты ${c.ageDays - c.overdueDays} дн.` : undefined}>
+                        {c.overdueDays} дн.{c.ageDays !== c.overdueDays && <span className="block text-[10px] font-normal text-[#86868b]">с заказа {c.ageDays}</span>}
+                      </td>
                       <td className="p-2">{when(c.lastPaymentAt)}{c.lastPaymentAmount ? <span className="text-[#86868b]"> · {money(c.lastPaymentAmount)}</span> : null}</td>
                       <td className="p-2 pr-4">{when(c.lastOrderAt)}</td>
                     </tr>
