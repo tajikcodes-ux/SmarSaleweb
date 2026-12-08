@@ -6,7 +6,10 @@ import { useScope } from '../context/ScopeContext';
 import { batteryText, isOnline, lastSeenText } from '../utils/agentPresence';
 import SmartupFreshness from '../components/SmartupFreshness';
 import SignalsPanel from '../components/SignalsPanel';
-import { BranchReturnsChart, DailySalesChart } from '../components/SalesCharts';
+import SalesTrend from '../components/charts/SalesTrend';
+import BranchBars from '../components/charts/BranchBars';
+import PeriodPicker, { Period, Preset, presetRange } from '../components/PeriodPicker';
+import { useSearchParams } from 'react-router-dom';
 import PlanSummary from '../components/PlanSummary';
 import {
   Users,
@@ -49,7 +52,8 @@ interface DashboardSummary {
   yesterday: PeriodMetrics;
   month: PeriodMetrics & { from: string; to: string };
   previousMonth: PeriodMetrics & { from: string; to: string };
-  daily: Array<{ day: number; sales: number; previous: number; partial?: boolean }>;
+  series: Array<{ date: string; sales: number; previous: number | null; workdays: number; partial: boolean }>;
+  period: { from: string; to: string; granularity: 'day' | 'week' | 'month'; comparedTo: string; previousFrom: string; previousTo: string; partialFrom: string | null };
   coverage?: { stale: boolean; through: string; gaps: Array<{ entity: string; since: string | null; error: string | null }> };
   field?: { visits: number; agents: number; planned: number; short: number; pendingOrders: number; pendingAmount: number; stuckOrders: number };
   branches: Array<{ branch: string; sales: number; returns: number; payments: number }>;
@@ -97,7 +101,27 @@ function DeltaBadge({ now, before, lowerIsBetter = false }: { now: number; befor
 }
 
 export default function Dashboard() {
-  const { selectedBranchId, selectedBrandId, selectedZone, selectedBranchName, selectedBrandName, selectedZoneName } = useScope();
+  const { selectedBranchId, selectedBrandId, selectedZone, selectedBranchName, selectedBrandName, selectedZoneName, branches, setBranchId } = useScope();
+  // The period lives in the address: a link to «November, Khujand» opens the same view
+  const [search, setSearch] = useSearchParams();
+  const period: Period = (() => {
+    const preset = (search.get('p') as Preset) || 'month';
+    if (preset === 'custom' && search.get('from') && search.get('to')) return { preset, from: search.get('from')!, to: search.get('to')! };
+    return { preset: preset === 'custom' ? 'month' : preset, ...presetRange(preset === 'custom' ? 'month' : preset) };
+  })();
+  const setPeriod = (next: Period) => {
+    const q = new URLSearchParams(search);
+    q.set('p', next.preset);
+    if (next.preset === 'custom') {
+      q.set('from', next.from);
+      q.set('to', next.to);
+    } else {
+      q.delete('from');
+      q.delete('to');
+    }
+    if (next.preset === 'month') q.delete('p');
+    setSearch(q, { replace: true });
+  };
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [debtAging, setDebtAging] = useState<DebtAging>(EMPTY_DEBT);
@@ -110,7 +134,7 @@ export default function Dashboard() {
   // Unified server-side metrics reacting immediately to ScopeBar (Branch / Brand / Zone)
   useEffect(() => {
     let alive = true;
-    const params: Record<string, string> = {};
+    const params: Record<string, string> = { from: period.from, to: period.to };
     if (selectedBranchId) params.branchId = selectedBranchId;
     if (selectedBrandId) params.brandId = selectedBrandId;
     if (selectedZone) params.sectorId = selectedZone;
@@ -132,7 +156,7 @@ export default function Dashboard() {
     return () => {
       alive = false;
     };
-  }, [selectedBranchId, selectedBrandId, selectedZone]);
+  }, [selectedBranchId, selectedBrandId, selectedZone, period.from, period.to]);
 
   // Lightweight operational feeds (GPS, photo reports, sales targets, weather)
   useEffect(() => {
@@ -273,6 +297,7 @@ export default function Dashboard() {
         </div>
 
         <div className="flex flex-wrap items-center gap-5">
+          <PeriodPicker value={period} onChange={setPeriod} />
           {d && canSeeRevenue && (
             <div className="text-left">
               {summary?.coverage?.stale ? (
@@ -332,7 +357,7 @@ export default function Dashboard() {
                 <h3 className="text-lg font-black text-[#1d1d1f] tracking-tight">{money(m.sales)}</h3>
                 <div className="flex items-center gap-1.5 mt-1.5">
                   <DeltaBadge now={m.sales} before={p.sales} />
-                  <span className="text-[10px] text-[#86868b]">к прошл. мес.</span>
+                  <span className="text-[10px] text-[#86868b]">к {ruShort(p.from)}–{ruShort(p.to)}</span>
                 </div>
               </div>
             </div>
@@ -340,7 +365,7 @@ export default function Dashboard() {
 
           <div className="bg-white border border-[#e3e3e8] p-4 rounded-2xl flex flex-col justify-between shadow-sm">
             <div className="flex items-center justify-between mb-3">
-              <span className="text-[10px] font-bold text-[#86868b] uppercase tracking-wider">Заказы (месяц)</span>
+              <span className="text-[10px] font-bold text-[#86868b] uppercase tracking-wider">Заказы</span>
               <div className="p-2 rounded-xl bg-indigo-50 text-indigo-600 border border-indigo-100"><ShoppingBag className="w-4 h-4" /></div>
             </div>
             <div>
@@ -423,25 +448,35 @@ export default function Dashboard() {
       )}
 
       {/* Charts Row: Daily Dynamics & Branches */}
-      {canSeeRevenue && <PlanSummary />}
+      {canSeeRevenue && <PlanSummary month={period.to.slice(0, 7)} />}
 
-      {canSeeRevenue && summary && (summary.daily.length > 0 || summary.branches.length > 1) && (
+      {canSeeRevenue && summary && (summary.series.length > 0 || summary.branches.length > 1) && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           <div className={`bg-white border border-[#e3e3e8] p-5 rounded-2xl shadow-sm ${summary.branches.length > 1 ? 'lg:col-span-7' : 'lg:col-span-12'}`}>
             <div className="flex items-center justify-between mb-2">
               <h3 className="text-sm font-bold text-[#1d1d1f] flex items-center gap-2">
-                <BarChart3 className="w-4 h-4 text-[#0b57d0]" /> Продажи по дням (этот месяц vs прошлый)
+                <BarChart3 className="w-4 h-4 text-[#0b57d0]" /> Продажи за период
               </h3>
             </div>
-            <DailySalesChart data={summary.daily} />
+            <SalesTrend
+              data={summary.series}
+              granularity={summary.period.granularity}
+              totals={{ current: summary.month.sales, previous: summary.previousMonth.sales, currentTo: summary.period.comparedTo, previousFrom: summary.period.previousFrom, previousTo: summary.period.previousTo }}
+            />
           </div>
 
           {summary.branches.length > 1 && (
             <div className="bg-white border border-[#e3e3e8] p-5 rounded-2xl shadow-sm lg:col-span-5">
               <h3 className="text-sm font-bold text-[#1d1d1f] flex items-center gap-2 mb-3">
-                <Layers className="w-4 h-4 text-[#0b57d0]" /> Филиалы: продажи и доля возвратов
+                <Layers className="w-4 h-4 text-[#0b57d0]" /> Филиалы: продажи и возвраты
               </h3>
-              <BranchReturnsChart data={summary.branches} />
+              <BranchBars
+                data={summary.branches}
+                onPick={(name) => {
+                  const b = branches.find((x) => x.name === name);
+                  if (b) setBranchId(b.id);
+                }}
+              />
             </div>
           )}
         </div>
@@ -557,7 +592,7 @@ export default function Dashboard() {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           <div className="bg-white border border-[#e3e3e8] p-5 rounded-2xl shadow-sm lg:col-span-6">
             <h3 className="text-sm font-bold text-[#1d1d1f] mb-3 flex items-center gap-2">
-              <ShoppingBag className="w-4 h-4 text-[#0b57d0]" /> Топ продаваемых товаров (месяц)
+              <ShoppingBag className="w-4 h-4 text-[#0b57d0]" /> Топ продаваемых товаров за период
             </h3>
             {summary.topProducts.length === 0 ? (
               <p className="text-xs text-[#86868b] italic py-4">Нет данных по строкам товаров за этот месяц.</p>
@@ -588,7 +623,7 @@ export default function Dashboard() {
           <div className="bg-white border border-[#e3e3e8] p-5 rounded-2xl shadow-sm lg:col-span-6">
             <div className="flex items-center justify-between mb-3">
               <h3 className="text-sm font-bold text-[#1d1d1f] flex items-center gap-2">
-                <Trophy className="w-4 h-4 text-amber-500" /> Рейтинг агентов (месяц)
+                <Trophy className="w-4 h-4 text-amber-500" /> Рейтинг агентов за период
               </h3>
               {summary.topAgents.length > 8 && (
                 <button onClick={() => setAllAgents(!allAgents)} className="text-xs font-semibold text-[#0b57d0] hover:underline">
