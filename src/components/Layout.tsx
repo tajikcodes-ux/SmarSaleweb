@@ -31,6 +31,7 @@ import {
   Sun,
   CalendarDays,
   Target,
+  Wallet,
   Map as MapIcon,
   Moon,
   Camera,
@@ -192,6 +193,7 @@ export default function Layout({ children }: LayoutProps) {
         { path: '/orders', label: 'Заказы', icon: ShoppingBag },
         { path: '/returns', label: 'Возвраты', icon: RotateCcw },
         { path: '/payments', label: 'Оплаты', icon: DollarSign },
+        { path: '/debts', label: 'Дебиторка', icon: Wallet },
         { path: '/promotions', label: 'Акции', icon: Gift },
       ]
     },
@@ -254,6 +256,7 @@ export default function Layout({ children }: LayoutProps) {
       '/': 'dashboard',
       '/reports': 'reports',
       '/plans': 'reports',
+      '/debts': 'clients',
       '/ai-assistant': 'ai',
       '/orders': 'orders',
       '/returns': 'returns',
@@ -291,7 +294,7 @@ export default function Layout({ children }: LayoutProps) {
         const resource = resourceMap[item.path];
         if (!resource) return false;
         // Planning pages need the right to change routes or clients, not just to see them
-        const action = ({ '/route-planner': 'assign_routes', '/territory': 'update' } as Record<string, string>)[item.path] || 'read';
+        const action = ({ '/route-planner': 'assign_routes', '/territory': 'update', '/debts': 'view_debts' } as Record<string, string>)[item.path] || 'read';
 
         // If user has specific permissions matrix populated
         if (permissions && Object.keys(permissions).length > 0) {

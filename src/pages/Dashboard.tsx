@@ -11,6 +11,7 @@ import BranchBars from '../components/charts/BranchBars';
 import PeriodPicker, { Period, Preset, presetRange } from '../components/PeriodPicker';
 import { useSearchParams } from 'react-router-dom';
 import PlanSummary from '../components/PlanSummary';
+import DebtSummary, { DebtOverview } from '../components/DebtSummary';
 import {
   Users,
   ShoppingBag,
@@ -62,19 +63,7 @@ interface DashboardSummary {
   sources: { nativeOrdersMonth: number; legacyOrdersMonth: number };
 }
 
-interface DebtAging {
-  totalDebt: number;
-  buckets: { days0_7: number; days8_15: number; days16_30: number; over30: number };
-  debtorsCount: number;
-  clients: Array<{ id: string; name: string; phone: string; currentDebt: number; ageDays: number; bucket: string }>;
-}
 
-const EMPTY_DEBT: DebtAging = {
-  totalDebt: 0,
-  buckets: { days0_7: 0, days8_15: 0, days16_30: 0, over30: 0 },
-  debtorsCount: 0,
-  clients: [],
-};
 
 const money = (v: number) => `${Math.round(v).toLocaleString('ru-RU')} TJS`;
 const ruShort = (iso?: string) => (iso ? iso.split('-').reverse().slice(0, 2).join('.') : '');
@@ -121,7 +110,7 @@ export default function Dashboard() {
   };
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
   const [loading, setLoading] = useState(true);
-  const [debtAging, setDebtAging] = useState<DebtAging>(EMPTY_DEBT);
+  const [debt, setDebt] = useState<DebtOverview | null>(null);
   const [rawGps, setRawGps] = useState<any[]>([]);
   const [photoReports, setPhotoReports] = useState<any[]>([]);
   const [allAgents, setAllAgents] = useState(false);
@@ -141,11 +130,11 @@ export default function Dashboard() {
 
     Promise.all([
       api.get('/reports/dashboard-summary', { params }).catch(() => ({ data: null })),
-      api.get('/clients/debt-aging', { params: debtParams }).catch(() => ({ data: EMPTY_DEBT })),
+      api.get('/clients/debt-overview', { params: { ...debtParams, list: '0' } }).catch(() => ({ data: null })),
     ]).then(([sumRes, debtRes]) => {
       if (!alive) return;
       if (sumRes.data) setSummary(sumRes.data);
-      if (debtRes.data) setDebtAging(debtRes.data);
+      setDebt(debtRes.data ?? null);
       setLoading(false);
     });
 
@@ -252,13 +241,7 @@ export default function Dashboard() {
     selectedZone ? `Зона: ${selectedZoneName}` : null,
   ].filter(Boolean);
 
-  const debtBuckets = [
-    { label: '0–7 дней', value: debtAging.buckets.days0_7, color: 'bg-emerald-500', text: 'text-emerald-700', bg: 'bg-emerald-50 border-emerald-100' },
-    { label: '8–15 дней', value: debtAging.buckets.days8_15, color: 'bg-amber-400', text: 'text-amber-700', bg: 'bg-amber-50 border-amber-100' },
-    { label: '16–30 дней', value: debtAging.buckets.days16_30, color: 'bg-orange-500', text: 'text-orange-700', bg: 'bg-orange-50 border-orange-100' },
-    { label: '30+ дней', value: debtAging.buckets.over30, color: 'bg-rose-600', text: 'text-rose-700', bg: 'bg-rose-50 border-rose-100' },
-  ];
-  const bucketTotal = Math.max(1, debtBuckets.reduce((s, b) => s + b.value, 0));
+
 
   return (
     <div className="space-y-6 animate-fadeIn">
@@ -422,11 +405,11 @@ export default function Dashboard() {
                 <div className="p-2 rounded-xl bg-rose-50 text-rose-600 border border-rose-100"><AlertTriangle className="w-4 h-4" /></div>
               </div>
               <div>
-                <h3 className="text-lg font-black text-[#1d1d1f] tracking-tight">{money(debtAging.totalDebt)}</h3>
+                <h3 className="text-lg font-black text-[#1d1d1f] tracking-tight">{money(debt?.total ?? 0)}</h3>
                 <div className="flex items-center justify-between gap-1 mt-1.5 text-[10px]">
-                  <span className="text-[#86868b]">{debtAging.debtorsCount.toLocaleString('ru-RU')} должн.</span>
-                  {debtAging.buckets.over30 > 0 && (
-                    <span className="font-bold text-rose-600">&gt;30д: {Math.round(debtAging.buckets.over30 / 1000)} тыс.</span>
+                  <span className="text-[#86868b]">{(debt?.debtors ?? 0).toLocaleString('ru-RU')} должн.</span>
+                  {debt && debt.overLimit > 0 && (
+                    <span className="font-bold text-rose-600">&gt;{debt.limit}д: {Math.round(debt.overLimit / 1000)} тыс.</span>
                   )}
                 </div>
               </div>
@@ -473,58 +456,8 @@ export default function Dashboard() {
       {/* Financial Risk (Debt Aging) & Warehouse Run-Out Forecast */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {canSeeRevenue && (
-          <div className="bg-white border border-[#e3e3e8] p-5 rounded-2xl shadow-sm lg:col-span-7 space-y-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="text-sm font-bold text-[#1d1d1f]">Дебиторка и старение долгов</h3>
-                <p className="text-[11px] text-[#86868b]">Живой баланс клиентов по срокам возникновения долга</p>
-              </div>
-              <Link to="/clients" className="text-xs font-semibold text-[#0b57d0] hover:underline">
-                Все клиенты →
-              </Link>
-            </div>
-
-            {debtAging.totalDebt <= 0 ? (
-              <p className="text-xs text-[#86868b] italic py-4">Открытой дебиторской задолженности в выбранном срезе нет.</p>
-            ) : (
-              <>
-                <div className="h-2.5 w-full rounded-full overflow-hidden flex bg-slate-100">
-                  {debtBuckets.map((b) => (
-                    <div key={b.label} className={b.color} style={{ width: `${(b.value / bucketTotal) * 100}%` }} title={`${b.label}: ${money(b.value)}`} />
-                  ))}
-                </div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                  {debtBuckets.map((b) => (
-                    <div key={b.label} className={`p-2.5 rounded-xl border ${b.bg}`}>
-                      <div className="text-[10px] font-bold text-[#6a6a65]">{b.label}</div>
-                      <div className={`text-xs font-extrabold mt-0.5 ${b.text}`}>{money(b.value)}</div>
-                    </div>
-                  ))}
-                </div>
-
-                {debtAging.clients.length > 0 && (
-                  <div className="pt-2 border-t border-[#e3e3e8]/60">
-                    <div className="text-[11px] font-bold text-[#6a6a65] mb-2">Крупные и просроченные должники</div>
-                    <div className="divide-y divide-[#e3e3e8]/50 text-xs">
-                      {[...debtAging.clients]
-                        .sort((a, b) => b.currentDebt - a.currentDebt)
-                        .slice(0, 5)
-                        .map((c) => (
-                          <div key={c.id} className="py-2 flex items-center justify-between gap-3">
-                            <div className="min-w-0">
-                              <div className="font-semibold text-[#1d1d1f] truncate">{c.name}</div>
-                              <div className="text-[10px] text-[#86868b]">
-                                {c.phone || 'без телефона'} · возраст {c.ageDays} дн.
-                              </div>
-                            </div>
-                            <span className="font-mono font-bold text-rose-700 whitespace-nowrap">{money(c.currentDebt)}</span>
-                          </div>
-                        ))}
-                    </div>
-                  </div>
-                )}
-              </>
-            )}
+          <div className="lg:col-span-7">
+            <DebtSummary data={debt} />
           </div>
         )}
 
