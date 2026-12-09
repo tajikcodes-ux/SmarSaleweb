@@ -7,16 +7,17 @@ interface Pace { plan: number; fact: number; percent: number | null; forecast: n
 interface Group { id: string; name: string; plan: number; fact: number; percent: number | null }
 interface PersonRow extends Pace { name: string; userId: string | null; position: string | null; groups: Group[] }
 interface SupervisorRow extends Pace { name: string; userId: string | null; people: PersonRow[] }
-interface DirectionRow extends Pace { name: string; supervisors: SupervisorRow[] }
+interface DirectionRow extends Pace { name: string; region: string; supervisors: SupervisorRow[] }
 interface Report extends Partial<Pace> {
   month: string;
   empty: boolean;
   days: { total: number; done: number; left: number };
   coverage: { stale: boolean; through: string };
   directions: DirectionRow[];
+  regions?: Array<Pace & { name: string }>;
 }
 interface Preview {
-  month: string; sheet: string; monthLabel: string; lines: number; total: number; fileTotal: number | null; sumsAgree: boolean;
+  month: string; region: string; regions: Array<{ region: string; amount: number }>; sheet: string; akbRows: number; akbInTotals: number; monthLabel: string; lines: number; total: number; fileTotal: number | null; sumsAgree: boolean;
   directions: string[]; people: Array<{ name: string; userId: string | null; userName: string | null }>; unmatched: string[];
   brands: Array<{ name: string; known: boolean; categories: string[] }>; brandsWithoutProducts: string[]; replaces: number;
 }
@@ -178,12 +179,24 @@ export default function Plans() {
                 </tr>
               </thead>
               <tbody>
-                {report.directions.map((d) => {
-                  const dk = d.name;
+                {report.directions.map((d, di) => {
+                  const dk = `${d.region}|${d.name}`;
+                  const many = (report.regions?.length ?? 0) > 1;
+                  const region = many && (di === 0 || report.directions[di - 1].region !== d.region) ? report.regions!.find((r) => r.name === d.region) : null;
+                  if (many && open[`region|${d.region}`] === false && !region) return null;
                   return (
                     <Fragment key={dk}>
+                      {region && (
+                        <tr className="bg-[#e8f0fe] border-t-2 border-[#c6dafc] cursor-pointer" onClick={() => toggle(`region|${d.region}`)}>
+                          <td className="p-2 pl-3 font-black text-[#0b57d0] uppercase tracking-wide">
+                            <span className="inline-flex items-center gap-1">{open[`region|${d.region}`] === false ? <ChevronRight className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}{region.name || 'Без региона'}</span>
+                          </td>
+                          <Cells row={region} expected={expected} bold />
+                        </tr>
+                      )}
+                      {!(many && open[`region|${d.region}`] === false) && (<>
                       <tr className="bg-[#f4f7fc] border-t border-[#e3e3e8] cursor-pointer" onClick={() => toggle(dk)}>
-                        <td className="p-2 pl-3 font-extrabold text-[#1d1d1f]">
+                        <td className={`p-2 font-extrabold text-[#1d1d1f] ${(report.regions?.length ?? 0) > 1 ? 'pl-6' : 'pl-3'}`}>
                           <span className="inline-flex items-center gap-1">{open[dk] === false ? <ChevronRight className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}{d.name}</span>
                         </td>
                         <Cells row={d} expected={expected} bold />
@@ -227,6 +240,7 @@ export default function Plans() {
                           </Fragment>
                         );
                       })}
+                      </>)}
                     </Fragment>
                   );
                 })}
@@ -248,6 +262,7 @@ function UploadPlan({ month, onDone }: { month: string; onDone: () => void }) {
   const [preview, setPreview] = useState<Preview | null>(null);
   const [users, setUsers] = useState<Array<{ id: string; name: string }>>([]);
   const [people, setPeople] = useState<Record<string, string | null>>({});
+  const [region, setRegion] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -255,6 +270,7 @@ function UploadPlan({ month, onDone }: { month: string; onDone: () => void }) {
     const fd = new FormData();
     fd.append('file', file!);
     fd.append('month', month);
+    if (region.trim()) fd.append('region', region.trim());
     for (const [k, v] of Object.entries(extra)) fd.append(k, v);
     return api.post(url, fd, { headers: { 'Content-Type': 'multipart/form-data' } });
   };
@@ -266,6 +282,7 @@ function UploadPlan({ month, onDone }: { month: string; onDone: () => void }) {
     Promise.all([send('/plans/import/preview'), api.get('/users').catch(() => ({ data: [] }))])
       .then(([p, u]) => {
         setPreview(p.data);
+        setRegion(p.data.region);
         setPeople(Object.fromEntries(p.data.people.map((x: any) => [x.name, x.userId])));
         const list = Array.isArray(u.data) ? u.data : u.data?.items ?? [];
         setUsers(list.map((x: any) => ({ id: x.id, name: `${x.lastName ?? ''} ${x.firstName ?? ''}`.trim() })).sort((a: any, b: any) => a.name.localeCompare(b.name, 'ru')));
@@ -274,9 +291,15 @@ function UploadPlan({ month, onDone }: { month: string; onDone: () => void }) {
       .finally(() => setBusy(false));
   }, [file]);
 
+  // another region: what it would replace
+  const recheck = () => {
+    if (!file || !preview || region.trim() === preview.region) return;
+    send('/plans/import/preview').then((p) => setPreview(p.data)).catch(() => undefined);
+  };
   const close = () => {
     setFile(null);
     setPreview(null);
+    setRegion('');
     setError('');
     if (input.current) input.current.value = '';
   };
@@ -313,14 +336,29 @@ function UploadPlan({ month, onDone }: { month: string; onDone: () => void }) {
             {error && <p className="text-sm text-rose-600">{error}</p>}
             {preview && (
               <>
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <span className="font-bold text-[#1d1d1f]">Регион</span>
+                  <input
+                    value={region}
+                    onChange={(e) => setRegion(e.target.value)}
+                    onBlur={recheck}
+                    className="bg-[#f8f9fa] border border-[#e3e3e8] rounded-lg p-1.5 text-xs font-bold w-44"
+                  />
+                  <span className="text-[#86868b]">
+                    {preview.replaces ? `заменит план этого региона (${preview.replaces} строк)` : 'новый регион'}
+                    {preview.regions.filter((r) => r.region !== preview.region).length > 0 &&
+                      ` · уже загружены: ${preview.regions.filter((r) => r.region !== preview.region).map((r) => r.region || 'без региона').join(', ')} — их не тронет`}
+                  </span>
+                </div>
                 <div className={`p-3 rounded-xl border text-xs ${preview.sumsAgree ? 'bg-emerald-50 border-emerald-100 text-emerald-800' : 'bg-rose-50 border-rose-100 text-rose-800'}`}>
                   <p className="font-bold flex items-center gap-1.5">
                     {preview.sumsAgree ? <CheckCircle2 className="w-4 h-4" /> : <AlertTriangle className="w-4 h-4" />}
                     Лист «{preview.sheet}», колонка «{preview.monthLabel}»: {preview.lines} строк, {money(preview.total)} TJS
                   </p>
                   <p className="mt-0.5">
-                    {preview.fileTotal !== null ? (preview.sumsAgree ? `Совпадает с итогом файла (${money(preview.fileTotal)}).` : `Итог файла ${money(preview.fileTotal)} — не совпадает, проверьте файл.`) : 'Итога в файле нет — проверьте сумму.'}{' '}
-                    Направлений: {preview.directions.length}. {preview.replaces ? `Заменит загруженный ранее план (${preview.replaces} строк).` : ''}
+                    {preview.fileTotal !== null ? (preview.sumsAgree ? `Совпадает с итогом файла (${money(preview.fileTotal)}${preview.akbInTotals ? `, в нём ${money(preview.akbInTotals)} — это АКБ, а не деньги` : ''}).` : `Итог файла ${money(preview.fileTotal)} — не совпадает, проверьте файл.`) : 'Итога в файле нет — проверьте сумму.'}{' '}
+                    {preview.akbRows > 0 && `Строки «АКБ» (${preview.akbRows}) — план по клиентам, в денежный план не входят.`}{' '}
+                    Направлений: {preview.directions.length}.
                   </p>
                 </div>
                 <div>

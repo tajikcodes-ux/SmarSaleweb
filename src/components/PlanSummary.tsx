@@ -10,7 +10,8 @@ interface Report extends Partial<Pace> {
   empty: boolean;
   daily?: Array<{ date: string; workday: boolean; fact: number | null; plan: number }>;
   days: { total: number; done: number; left: number };
-  directions: Array<Pace & { name: string; supervisors: Array<Pace & { name: string; people: Array<Pace & { name: string }> }> }>;
+  regions?: Array<Pace & { name: string }>;
+  directions: Array<Pace & { name: string; region?: string; supervisors: Array<Pace & { name: string; people: Array<Pace & { name: string }> }> }>;
 }
 
 const money = (v: number) => (v >= 1_000_000 ? `${(v / 1_000_000).toFixed(2)} млн` : `${Math.round(v / 1000).toLocaleString('ru-RU')} тыс.`);
@@ -105,9 +106,9 @@ export default function PlanSummary({ month = currentMonth() }: { month?: string
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         <div className="space-y-2">
           {r.directions.map((d) => (
-            <div key={d.name} className="text-[11px]">
+            <div key={`${d.region}|${d.name}`} className="text-[11px]">
               <div className="flex justify-between gap-2">
-                <span className="truncate text-[#1d1d1f]">{d.name}</span>
+                <span className="truncate text-[#1d1d1f]">{(r.regions?.length ?? 0) > 1 && <span className="text-[#86868b]">{d.region} · </span>}{d.name}</span>
                 <span className="font-mono whitespace-nowrap"><b className={text(d.percent)}>{d.percent?.toFixed(0) ?? '—'}%</b> · {money(d.fact)} / {money(d.plan)}</span>
               </div>
               <div className="relative h-1.5 bg-[#eef0f3] rounded-full overflow-hidden mt-0.5">
