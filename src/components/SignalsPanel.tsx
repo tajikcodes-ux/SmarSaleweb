@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../services/api';
+import { useScope } from '../context/ScopeContext';
 import { AlertTriangle, BellRing, ChevronRight } from 'lucide-react';
 
 interface Signal { key: string; level: 'critical' | 'warning'; title: string; detail: string; link: string }
@@ -9,9 +10,10 @@ interface Signal { key: string; level: 'critical' | 'warning'; title: string; de
 export default function SignalsPanel() {
   const [signals, setSignals] = useState<Signal[] | null>(null);
   const [all, setAll] = useState(false);
+  const { selectedBranchId } = useScope();
   useEffect(() => {
-    api.get('/signals').then((res) => setSignals(res.data)).catch(() => setSignals(null));
-  }, []);
+    api.get('/signals', { params: selectedBranchId ? { branchId: selectedBranchId } : {} }).then((res) => setSignals(res.data)).catch(() => setSignals(null));
+  }, [selectedBranchId]);
   if (!signals?.length) return null;
   return (
     <div className="bg-white border border-[#e3e3e8] p-5 rounded-2xl shadow-sm space-y-3">

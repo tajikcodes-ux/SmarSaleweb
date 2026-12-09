@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import api from '../services/api';
+import { useScope } from '../context/ScopeContext';
 import { can } from '../utils/permissions';
 import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Download, FileSpreadsheet, Loader2, Settings2, Target, Upload, X } from 'lucide-react';
 
@@ -9,6 +10,8 @@ interface PersonRow extends Pace { name: string; userId: string | null; position
 interface SupervisorRow extends Pace { name: string; userId: string | null; people: PersonRow[] }
 interface DirectionRow extends Pace { name: string; region: string; supervisors: SupervisorRow[] }
 interface Report extends Partial<Pace> {
+  scoped?: boolean;
+  loaded?: boolean;
   month: string;
   empty: boolean;
   days: { total: number; done: number; left: number };
@@ -79,22 +82,32 @@ export default function Plans() {
   const [showGroups, setShowGroups] = useState(false);
   const canPlan = can('reports', 'plan');
   const canExport = can('reports', 'export');
+  const { selectedBranchId, selectedBrandId, selectedZone, selectedBranchName, selectedBrandName, selectedZoneName } = useScope();
+  const params: Record<string, string> = { month };
+  if (selectedBranchId) params.branchId = selectedBranchId;
+  if (selectedBrandId) params.brandId = selectedBrandId;
+  if (selectedZone) params.sectorId = selectedZone;
+  const scopeTags = [
+    selectedBranchId ? `Филиал: ${selectedBranchName}` : null,
+    selectedBrandId ? `Бренд: ${selectedBrandName}` : null,
+    selectedZone ? `Зона: ${selectedZoneName}` : null,
+  ].filter(Boolean) as string[];
 
   const load = () => {
     setLoading(true);
     setError('');
-    api.get('/plans/report', { params: { month } })
+    api.get('/plans/report', { params })
       .then((res) => setReport(res.data))
       .catch((err) => setError(err.response?.data?.message || 'Не удалось загрузить план'))
       .finally(() => setLoading(false));
   };
-  useEffect(load, [month]);
+  useEffect(load, [month, selectedBranchId, selectedBrandId, selectedZone]);
 
   const expected = report && report.days.total ? (report.days.done / report.days.total) * 100 : 0;
   const toggle = (k: string) => setOpen((o) => ({ ...o, [k]: !o[k] }));
 
   const download = async () => {
-    const res = await api.get('/plans/export.xlsx', { params: { month }, responseType: 'blob' });
+    const res = await api.get('/plans/export.xlsx', { params, responseType: 'blob' });
     const url = URL.createObjectURL(res.data);
     const a = document.createElement('a');
     a.href = url;
@@ -112,6 +125,14 @@ export default function Plans() {
             План — как его ставит аналитик: по направлениям, супервайзерам, агентам и брендам. Факт — чистые продажи (продажи минус возвраты) агента
             по документам Smartup в брендах его плана, обновляется сам каждые 5 минут.
           </p>
+          {scopeTags.length > 0 && (
+            <div className="flex flex-wrap gap-1.5 mt-2">
+              {scopeTags.map((tag) => (
+                <span key={tag} className="px-2 py-0.5 rounded-full bg-[#e8f0fe] text-[#0b57d0] text-[11px] font-bold">{tag}</span>
+              ))}
+              <span className="text-[11px] text-[#86868b] self-center">— план и факт людей и брендов этого среза</span>
+            </div>
+          )}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex items-center border border-[#e3e3e8] rounded-xl overflow-hidden">
@@ -140,7 +161,15 @@ export default function Plans() {
         </div>
       )}
 
-      {report?.empty && (
+      {report?.empty && report.scoped && report.loaded && (
+        <div className="bg-white border border-dashed border-[#c4c7c5] p-10 rounded-2xl text-center space-y-2">
+          <FileSpreadsheet className="w-8 h-8 text-[#86868b] mx-auto" />
+          <p className="font-bold text-[#1d1d1f]">В плане на {monthLabel(month)} нет людей и брендов выбранного среза</p>
+          <p className="text-xs text-[#86868b]">Сбросьте филиал, бренд или зону в шапке, чтобы увидеть весь план.</p>
+        </div>
+      )}
+
+      {report?.empty && !(report.scoped && report.loaded) && (
         <div className="bg-white border border-dashed border-[#c4c7c5] p-10 rounded-2xl text-center space-y-2">
           <FileSpreadsheet className="w-8 h-8 text-[#86868b] mx-auto" />
           <p className="font-bold text-[#1d1d1f]">План на {monthLabel(month)} ещё не загружен</p>

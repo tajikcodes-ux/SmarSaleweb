@@ -2,12 +2,15 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ChevronRight, Target } from 'lucide-react';
 import api from '../services/api';
+import { useScope } from '../context/ScopeContext';
 import { Area, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { axisMoney, useChartTheme, WEEKDAYS } from './charts/chartTheme';
 
 interface Pace { plan: number; fact: number; percent: number | null; forecast: number; perDay: number }
 interface Report extends Partial<Pace> {
   empty: boolean;
+  scoped?: boolean;
+  loaded?: boolean;
   daily?: Array<{ date: string; workday: boolean; fact: number | null; plan: number }>;
   days: { total: number; done: number; left: number };
   regions?: Array<Pace & { name: string }>;
@@ -25,9 +28,21 @@ export default function PlanSummary({ month = currentMonth() }: { month?: string
   const [r, setR] = useState<Report | null>(null);
   const navigate = useNavigate();
   const t = useChartTheme();
+  const { selectedBranchId, selectedBrandId, selectedZone } = useScope();
   useEffect(() => {
-    api.get('/plans/report', { params: { month } }).then((res) => setR(res.data)).catch(() => setR(null));
-  }, [month]);
+    const params: Record<string, string> = { month };
+    if (selectedBranchId) params.branchId = selectedBranchId;
+    if (selectedBrandId) params.brandId = selectedBrandId;
+    if (selectedZone) params.sectorId = selectedZone;
+    api.get('/plans/report', { params }).then((res) => setR(res.data)).catch(() => setR(null));
+  }, [month, selectedBranchId, selectedBrandId, selectedZone]);
+  if (r?.empty && r.scoped && r.loaded) {
+    return (
+      <div className="bg-white border border-dashed border-[#c4c7c5] p-4 rounded-2xl text-xs text-[#86868b] flex items-center gap-2">
+        <Target className="w-4 h-4" /> В плане на этот месяц нет людей и брендов выбранного среза.
+      </div>
+    );
+  }
   if (!r || r.empty) return null;
   const expected = r.days.total ? (r.days.done / r.days.total) * 100 : 0;
   const color = (p: number | null) => (p === null ? 'bg-[#c4c7c5]' : p >= expected * 0.95 ? 'bg-emerald-500' : p >= expected * 0.8 ? 'bg-amber-400' : 'bg-rose-500');
